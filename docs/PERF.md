@@ -48,3 +48,14 @@ The separate release run of `bob-bench 10k` with capacity reporting measured 330
 ## Traces
 
 Set `BOB_TRACE=1` in the process environment and redirect standard error. The benchmark writes CSV after measurement. Bob writes after the event loop returns. The bounded buffer discards excess events. Times are process-relative nanoseconds. A render span ends at element construction, before display. No filenames or key values are logged.
+
+## Windows idle and accessibility
+
+`tools/idle.ps1` queries UI Automation descendants after startup and samples process CPU time without input. Use the same command as the desktop test with `tools/idle.ps1 -Bob (Resolve-Path target/debug/bob.exe).Path -Folder` after `-File`. Build the control using `cargo build --locked --example idle_control` and repeat with the executable in target/debug/examples. The control ignores the folder argument.
+
+| Dev executable | Fixture | Elapsed ms | Process CPU ms | UIA descendants | List or data items |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bob, same binary as selection test | 10,000 files | 30031.6852 | 453.125 | 0 | 0 |
+| GPUI 0.2.2 control | Empty div | 30020.5828 | 968.75 | 0 | 0 |
+
+Neither process met zero CPU. The background fixture generator was active and the windows were sampled separately. These are process totals, not per-thread attribution or timer wakeup counts. The control demonstrates activity without Bob code. GPUI's Windows redraw loop is a candidate for a [focused change](adr/0002-windows-idle.md). The file list was invisible to this UI Automation query. That establishes an accessibility gap in Bob, not the impossibility of adding a provider.
