@@ -235,6 +235,7 @@ pub(super) fn size_label(n: u64) -> String {
 
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _render = bob_core::trace::span("render");
         // fixed: the inline input must be in the rendered focus tree before selection.
         if std::mem::take(&mut self.select_stem) && self.mode == Mode::Rename {
             window.dispatch_action(Box::new(gpui_component::input::SelectToStart), cx);

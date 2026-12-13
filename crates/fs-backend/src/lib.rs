@@ -1,6 +1,7 @@
 use bob_core::{Entry, Repo};
 use std::{fs, io, path::Path, process::Command};
 pub fn scan(folder: &Path) -> io::Result<Vec<Entry>> {
+    let _scan = bob_core::trace::span("scan");
     let mut rows = Vec::new();
     for item in fs::read_dir(folder)? {
         let item = item?;
@@ -31,6 +32,7 @@ pub fn scan(folder: &Path) -> io::Result<Vec<Entry>> {
             },
         });
     }
+    let _sort = bob_core::trace::span("sort");
     rows.sort_unstable_by(|a, b| {
         b.dir
             .cmp(&a.dir)
@@ -55,6 +57,7 @@ fn git(folder: &Path, args: &[&str]) -> io::Result<std::process::Output> {
 }
 
 pub fn status(folder: &Path) -> io::Result<Repo> {
+    let _status = bob_core::trace::span("git");
     let prefix = git(folder, &["rev-parse", "--show-prefix"])?;
     if !prefix.status.success() {
         if String::from_utf8_lossy(&prefix.stderr).contains("not a git repository") {

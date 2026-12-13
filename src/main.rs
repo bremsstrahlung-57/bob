@@ -229,6 +229,7 @@ impl Browser {
     }
 
     fn filter(&mut self) {
+        let _filter = bob_core::trace::span("filter");
         self.visible.clear();
         self.visible.extend(bob_model::matching(
             &self.rows,
@@ -634,6 +635,7 @@ impl Browser {
     }
 
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let _key = bob_core::trace::span("key");
         let k = &event.keystroke;
         if self.mode != Mode::Browse && self.mode != Mode::Trash && k.key != "escape" {
             return;
@@ -670,6 +672,7 @@ impl Browser {
 mod render;
 use render::*;
 fn main() {
+    let trace = bob_core::trace::start();
     Application::new()
         .with_assets(gpui_component_assets::Assets)
         .run(|cx: &mut App| {
@@ -714,4 +717,7 @@ fn main() {
             .expect("Could not open Bob");
             cx.activate(true);
         });
+    if let Some(trace) = trace {
+        let _ = trace.write(io::stderr().lock());
+    }
 }

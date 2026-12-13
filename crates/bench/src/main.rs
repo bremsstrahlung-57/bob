@@ -69,6 +69,7 @@ fn measure(path: &Path, count: usize) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
+    let trace = bob_core::trace::start();
     let mut args = env::args_os().skip(1);
     let sizes = match args.next().as_deref().and_then(|arg| arg.to_str()) {
         None | Some("all") => &[10_000, 100_000, 1_000_000][..],
@@ -99,6 +100,9 @@ fn main() -> io::Result<()> {
         {
             return Err(io::Error::other("Desktop benchmark failed"));
         }
+    }
+    if let Some(trace) = trace {
+        trace.write(io::stderr().lock())?;
     }
     Ok(())
 }

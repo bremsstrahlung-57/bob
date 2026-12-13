@@ -1,3 +1,4 @@
+pub mod trace;
 use std::{collections::HashMap, path::PathBuf};
 #[derive(Debug)]
 pub struct Entry {
