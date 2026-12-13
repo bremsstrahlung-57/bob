@@ -735,6 +735,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bob-watch"
+version = "0.1.0"
+dependencies = [
+ "notify",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
