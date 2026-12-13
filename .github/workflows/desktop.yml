@@ -23,5 +23,5 @@ jobs:
       - name: Check Metal compiler
         if: runner.os == 'macOS'
         run: xcrun -find metal || xcodebuild -downloadComponent MetalToolchain
-      - run: cargo test --locked
-      - run: cargo build --locked
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --locked

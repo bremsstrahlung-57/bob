@@ -78,6 +78,7 @@ fn main() -> io::Result<()> {
         _ => return Err(io::Error::other("Expected all, 10k, 100k or 1m")),
     };
     let probe = args.next();
+    let probe_args = args.collect::<Vec<_>>();
     let root = Fixture::new()?;
     let leaf = deep(&root.0)?;
     println!(
@@ -90,7 +91,11 @@ fn main() -> io::Result<()> {
         let folder = populate(&root.0, count)?;
         measure(&folder, count)?;
         if let Some(program) = &probe
-            && !Command::new(program).arg(&folder).status()?.success()
+            && !Command::new(program)
+                .args(&probe_args)
+                .arg(&folder)
+                .status()?
+                .success()
         {
             return Err(io::Error::other("Desktop benchmark failed"));
         }
