@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod apps;
+mod feed;
 mod menu;
 #[cfg(windows)]
 use bob_shell_integration as shell;
@@ -31,16 +32,20 @@ enum Mode {
 
 struct Browser {
     folder: PathBuf,
+    backend: &'static dyn bob_fs_backend::Backend,
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
     places: Vec<(String, PathBuf)>,
     apps: Vec<apps::Program>,
-    rows: Vec<Entry>,
+    rows: bob_model::Rows,
+    feed: Option<Task<()>>,
+    order_id: u64,
+    pending_refresh: bool,
     visible: Vec<usize>,
     selected: std::collections::BTreeSet<usize>,
     anchor: Option<usize>,
     scroll: UniformListScrollHandle,
-    repo: Repo,
+    repo: std::sync::Arc<Repo>,
     generation: u64,
     loading: bool,
     busy: bool,
@@ -64,7 +69,13 @@ struct Browser {
 }
 
 impl Browser {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        home: PathBuf,
+        folder: PathBuf,
+        backend: &'static dyn bob_fs_backend::Backend,
+    ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(
             &input,
@@ -72,12 +83,13 @@ impl Browser {
             |this, field, event: &InputEvent, w, cx| match event {
                 InputEvent::Change if this.mode == Mode::Find => {
                     this.query = field.read(cx).value().to_lowercase();
-                    this.filter();
+                    this.filter(cx);
                     cx.notify();
                 }
                 InputEvent::PressEnter { .. } => this.submit(w, cx),
                 InputEvent::Blur if this.mode == Mode::Rename => {
                     this.mode = Mode::Browse;
+                    this.refresh_if_pending(cx);
                     cx.notify()
                 }
                 _ => {}
@@ -86,59 +98,60 @@ impl Browser {
         .detach();
         let focus = cx.focus_handle();
         focus.focus(window);
-        let home = std::env::home_dir().unwrap_or_default();
-        let folder = std::env::args_os()
-            .nth(1)
-            .and_then(|p| std::path::absolute(p).ok())
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or(home.clone()));
         let places = vec![
             ("Home".into(), home.clone()),
             ("Start folder".into(), folder.clone()),
         ];
-        let locations = cx.background_executor().spawn(async move {
-            let mut extra = Vec::new();
-            for name in ["Desktop", "Downloads", "Documents", "Pictures"] {
-                let p = home.join(name);
-                if p.is_dir() {
-                    extra.push((name.to_owned(), p))
+        if !cfg!(test) {
+            let locations = cx.background_executor().spawn(async move {
+                let mut extra = Vec::new();
+                for name in ["Desktop", "Downloads", "Documents", "Pictures"] {
+                    let p = home.join(name);
+                    if p.is_dir() {
+                        extra.push((name.to_owned(), p))
+                    }
                 }
-            }
-            #[cfg(not(windows))]
-            extra.push(("Filesystem".into(), "/".into()));
-            #[cfg(windows)]
-            for letter in 'A'..='Z' {
-                let drive = format!("{letter}:\\");
-                if std::path::Path::new(&drive).is_dir() {
-                    extra.push((drive.clone(), drive.into()))
+                #[cfg(not(windows))]
+                extra.push(("Filesystem".into(), "/".into()));
+                #[cfg(windows)]
+                for letter in 'A'..='Z' {
+                    let drive = format!("{letter}:\\");
+                    if std::path::Path::new(&drive).is_dir() {
+                        extra.push((drive.clone(), drive.into()))
+                    }
                 }
-            }
-            extra
-        });
-        cx.spawn(async move |view, cx| {
-            let extra = locations.await;
-            view.update(cx, |this, cx| {
-                this.places.extend(extra);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        let programs = cx.background_executor().spawn(async { apps::discover() });
-        cx.spawn(async move |this, cx| {
-            let apps = programs.await;
-            _ = this.update(cx, |this, cx| {
-                this.apps = apps;
-                cx.notify()
+                extra
             });
-        })
-        .detach();
+            cx.spawn(async move |view, cx| {
+                let extra = locations.await;
+                view.update(cx, |this, cx| {
+                    this.places.extend(extra);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+            let programs = cx.background_executor().spawn(async { apps::discover() });
+            cx.spawn(async move |this, cx| {
+                let apps = programs.await;
+                _ = this.update(cx, |this, cx| {
+                    this.apps = apps;
+                    cx.notify()
+                });
+            })
+            .detach();
+        }
         let mut this = Self {
+            backend,
             apps: Vec::new(),
             folder,
             places,
             back: vec![],
             forward: vec![],
-            rows: vec![],
+            rows: Default::default(),
+            feed: None,
+            order_id: 0,
+            pending_refresh: false,
             visible: vec![],
             selected: Default::default(),
             anchor: None,
@@ -169,100 +182,9 @@ impl Browser {
         this
     }
 
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        self.generation += 1;
-        let id = self.generation;
-        self.loading = true;
-        self.repo = Repo::default();
-        let old = std::mem::take(&mut self.rows);
-        self.filter();
-        let path = self.folder.clone();
-        let scan = cx.background_executor().spawn(async move {
-            drop(old);
-            bob_fs_backend::scan(&path)
-        });
-        cx.spawn(async move |view, cx| {
-            let result = scan.await;
-            view.update(cx, |this, cx| {
-                // fixed: a slow folder can finish after the user has left it.
-                if this.generation != id {
-                    return;
-                }
-                this.loading = false;
-                match result {
-                    Ok(rows) => {
-                        this.rows = rows;
-                        this.filter();
-                    }
-                    Err(e) => this.message = e.to_string(),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        let path = self.folder.clone();
-        let git = cx
-            .background_executor()
-            .spawn(async move { bob_fs_backend::status(&path) });
-        cx.spawn(async move |view, cx| {
-            let result = git.await;
-            view.update(cx, |this, cx| {
-                if this.generation != id {
-                    return;
-                }
-                match result {
-                    Ok(repo) => this.repo = repo,
-                    Err(e) => this.repo.branch = format!("Git unavailable · {e}"),
-                }
-                if this.changed {
-                    this.filter()
-                } else if this.sort == Sort::Git {
-                    this.reorder()
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn filter(&mut self) {
-        let _filter = bob_core::trace::span("filter");
-        self.visible.clear();
-        self.visible.extend(bob_model::matching(
-            &self.rows,
-            &self.query,
-            self.hidden,
-            self.changed.then_some(&self.repo),
-        ));
-        self.sort
-            .order(&mut self.visible, &self.rows, &self.repo, self.descending);
-        self.selected.clear();
-        self.anchor = None;
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-    }
-
-    fn reorder(&mut self) {
-        let selected: std::collections::HashSet<_> =
-            self.selected.iter().map(|&i| self.visible[i]).collect();
-        let anchor = self.anchor.map(|i| self.visible[i]);
-        self.filter();
-        if selected.is_empty() {
-            return;
-        }
-        for (i, row) in self.visible.iter().enumerate() {
-            if selected.contains(row) {
-                self.selected.insert(i);
-            }
-            if Some(*row) == anchor {
-                self.anchor = Some(i);
-            }
-        }
-        if let Some(i) = self.anchor {
-            self.scroll
-                .scroll_to_item(i / self.columns, ScrollStrategy::Center)
+    fn refresh_if_pending(&mut self, cx: &mut Context<Self>) {
+        if self.pending_refresh && !self.busy && self.mode == Mode::Browse {
+            self.reload(cx);
         }
     }
 
@@ -402,6 +324,7 @@ impl Browser {
         self.focus.focus(w);
         self.mode = Mode::Browse;
         if mode == Mode::Rename && self.current().is_none_or(|r| r.name == value) {
+            self.refresh_if_pending(cx);
             cx.notify();
             return;
         }
@@ -439,6 +362,7 @@ impl Browser {
             }
             _ => {}
         }
+        self.refresh_if_pending(cx);
         cx.notify();
     }
 
@@ -457,12 +381,13 @@ impl Browser {
                     self.focus.focus(w);
                     if self.mode == Mode::Find {
                         self.query.clear();
-                        self.filter()
+                        self.filter(cx)
                     }
                     self.mode = Mode::Browse;
                 }
                 _ => {}
             }
+            self.refresh_if_pending(cx);
             cx.notify();
             return;
         }
@@ -529,15 +454,15 @@ impl Browser {
             "escape" => {
                 self.query.clear();
                 self.changed = false;
-                self.filter()
+                self.filter(cx)
             }
             "hidden" => {
                 self.hidden = !self.hidden;
-                self.filter()
+                self.filter(cx)
             }
             "git" => {
                 self.changed = !self.changed;
-                self.filter()
+                self.filter(cx)
             }
             "sort-name" | "sort-size" | "sort-type" | "sort-git" | "sort-modified" | "asc"
             | "desc" => {
@@ -556,7 +481,7 @@ impl Browser {
                     _ => matches!(sort, Sort::Size | Sort::Modified),
                 };
                 self.sort = sort;
-                self.reorder();
+                self.reorder(cx);
             }
             "names" => {
                 let names = self
@@ -673,9 +598,14 @@ mod render;
 use render::*;
 fn main() {
     let trace = bob_core::trace::start();
+    let home = std::env::home_dir().unwrap_or_default();
+    let folder = std::env::args_os()
+        .nth(1)
+        .and_then(|p| std::path::absolute(p).ok())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or(home.clone()));
     Application::new()
         .with_assets(gpui_component_assets::Assets)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             gpui_component::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
             let colors = &mut Theme::global_mut(cx).colors;
@@ -710,7 +640,9 @@ fn main() {
                 },
                 |window, cx| {
                     window.set_window_title("Bob");
-                    let browser = cx.new(|cx| Browser::new(window, cx));
+                    let browser = cx.new(|cx| {
+                        Browser::new(window, cx, home, folder, bob_fs_backend::default_backend())
+                    });
                     cx.new(|cx| Root::new(browser, window, cx))
                 },
             )

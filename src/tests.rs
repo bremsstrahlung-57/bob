@@ -167,6 +167,8 @@ fn zoom_stops_at_each_end() {
 fn wheel_in_window() {
     use crate::{Browser, views::Layout};
     use gpui::{AppContext, Application, ScrollDelta, ScrollWheelEvent, point, px};
+    let temp = Temp::new("wheel");
+    let path = temp.0.clone();
     let passed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let finished = passed.clone();
     Application::new()
@@ -174,7 +176,9 @@ fn wheel_in_window() {
         .run(move |cx| {
             gpui_component::init(cx);
             cx.open_window(Default::default(), move |w, cx| {
-                let browser = cx.new(|cx| Browser::new(w, cx));
+                let browser = cx.new(|cx| {
+                    Browser::new(w, cx, path.clone(), path, bob_fs_backend::default_backend())
+                });
                 let view = browser.clone();
                 w.on_next_frame(move |w, cx| {
                     let mut event = ScrollWheelEvent {
@@ -201,4 +205,86 @@ fn wheel_in_window() {
             .unwrap();
         });
     assert!(passed.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "opens a GPUI window and streams a million generated entries"]
+fn million_in_window() {
+    use crate::Browser;
+    use gpui::{AppContext, Application};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::{Duration, Instant},
+    };
+    struct Generated;
+    impl bob_fs_backend::Backend for Generated {
+        fn visit(
+            &self,
+            folder: &std::path::Path,
+            emit: &mut dyn FnMut(bob_core::Entry) -> bool,
+        ) -> std::io::Result<()> {
+            for i in 0..1_000_000 {
+                let name = format!("item-{i:06}.txt");
+                if !emit(bob_core::Entry {
+                    path: folder.join(&name),
+                    key: name.clone(),
+                    name,
+                    dir: false,
+                    hidden: false,
+                    bytes: Some(0),
+                    modified: None,
+                }) {
+                    break;
+                }
+            }
+            Ok(())
+        }
+    }
+    let temp = Temp::new("million");
+    let path = temp.0.clone();
+    let passed = Arc::new(AtomicBool::new(false));
+    let result = passed.clone();
+    Application::new()
+        .with_assets(gpui_component_assets::Assets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            cx.open_window(Default::default(), move |w, cx| {
+                let start = Instant::now();
+                let view = cx.new(|cx| Browser::new(w, cx, path.clone(), path, &Generated));
+                let mut selected = None;
+                w.observe(&view, cx, move |view, w, cx| {
+                    let browser = view.read(cx);
+                    if selected.is_none() && browser.loading && !browser.visible.is_empty() {
+                        let count = browser.visible.len();
+                        let first = start.elapsed();
+                        selected = view.update(cx, |this, cx| {
+                            this.command("down", w, cx);
+                            this.current().map(|entry| entry.path.clone())
+                        });
+                        eprintln!(
+                            "first={first:?} visible={count} selected_at={:?}",
+                            start.elapsed()
+                        );
+                    } else if !browser.loading && browser.visible.len() == 1_000_000 {
+                        let current = browser.current().map(|entry| entry.path.clone());
+                        result.store(selected.is_some() && selected == current, Ordering::Release);
+                        eprintln!("all_visible={:?}", start.elapsed());
+                        cx.quit();
+                    }
+                })
+                .detach();
+                cx.spawn(async move |cx| {
+                    gpui::Timer::after(Duration::from_secs(180)).await;
+                    _ = cx.update(|cx| cx.quit());
+                })
+                .detach();
+                cx.new(|cx| gpui_component::Root::new(view, w, cx))
+            })
+            .unwrap();
+        });
+    assert!(passed.load(Ordering::Acquire));
 }

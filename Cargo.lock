@@ -681,11 +681,13 @@ dependencies = [
 name = "bob"
 version = "0.1.0"
 dependencies = [
+ "async-channel 2.5.0",
  "bob-core",
  "bob-fs-backend",
  "bob-jobs",
  "bob-model",
  "bob-shell-integration",
+ "bob-watch",
  "gpui",
  "gpui-component",
  "gpui-component-assets",
@@ -724,6 +726,7 @@ name = "bob-model"
 version = "0.1.0"
 dependencies = [
  "bob-core",
+ "bob-fs-backend",
 ]
 
 [[package]]

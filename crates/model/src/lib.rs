@@ -1,5 +1,7 @@
+mod stream;
 use bob_core::{Entry, Repo};
 use std::path::Path;
+pub use stream::{Rows, stream};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
     Name,
@@ -18,11 +20,13 @@ impl Sort {
         (Self::Size, "Size"),
     ];
 
-    pub fn order(self, visible: &mut [usize], rows: &[Entry], repo: &Repo, descending: bool) {
-        // Scans already return rows in ascending name order.
-        if self == Self::Name && !descending {
-            return;
-        }
+    pub fn order<T: std::ops::Index<usize, Output = Entry> + ?Sized>(
+        self,
+        visible: &mut [usize],
+        rows: &T,
+        repo: &Repo,
+        descending: bool,
+    ) {
         visible.sort_unstable_by(|&left, &right| {
             let a = &rows[left];
             let b = &rows[right];
@@ -30,7 +34,7 @@ impl Sort {
                 .cmp(&a.dir)
                 .then_with(|| {
                     let ordering = match self {
-                        Self::Name => left.cmp(&right),
+                        Self::Name => a.key.cmp(&b.key).then_with(|| a.path.cmp(&b.path)),
                         Self::Size => a.bytes.cmp(&b.bytes),
                         Self::Kind => extension(a).cmp(extension(b)),
                         Self::Modified => a.modified.cmp(&b.modified),
@@ -42,7 +46,8 @@ impl Sort {
                         ordering
                     }
                 })
-                .then(left.cmp(&right))
+                .then_with(|| a.key.cmp(&b.key))
+                .then_with(|| a.path.cmp(&b.path))
         });
     }
 }
