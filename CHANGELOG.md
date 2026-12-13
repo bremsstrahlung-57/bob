@@ -23,6 +23,7 @@ This preview covers the performance baseline and the first part of the browsing 
 ### Fixes
 
 - Updated GitHub Actions checkout to v7.0.1 for SHA-256 repositories. The workflow verifies the exact event commit and also runs on pushes to master.
+- Restored Linux build compatibility for GPUI's archive dependency. The lockfile keeps libc at 0.2.189 while xattr 0.2.3 still uses the removed Linux ENOATTR alias.
 
 ### Known limits
 
