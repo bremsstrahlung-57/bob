@@ -1,4 +1,7 @@
-use crate::files::*;
+use bob_core::Repo;
+use bob_fs_backend::{scan, status};
+use bob_jobs::{copy, destination};
+use bob_model::{Sort, matching};
 use std::{fs, path::PathBuf, process::Command};
 
 struct Temp(PathBuf);

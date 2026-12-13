@@ -1,0 +1,12 @@
+[package]
+name = "bob-shell-integration"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(windows)'.dependencies]
+image = { version = "0.25", default-features = false }
+windows = { version = "0.61.3", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry",
+    "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }

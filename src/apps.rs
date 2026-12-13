@@ -113,6 +113,7 @@ pub fn discover() -> Vec<Program> {
             crate::shell::apartment(|| {
                 for program in &mut apps {
                     program.icon = crate::shell::icon(&program.path)
+                        .map(|frame| Arc::new(RenderImage::new(vec![frame])))
                 }
                 Ok(apps)
             })

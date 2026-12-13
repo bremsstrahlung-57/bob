@@ -1,8 +1,5 @@
-use gpui::RenderImage;
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+#![cfg(windows)]
+use std::path::{Path, PathBuf};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
@@ -23,7 +20,7 @@ pub fn apartment<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
     result
 }
 
-pub fn icon(path: &Path) -> Option<Arc<RenderImage>> {
+pub fn icon(path: &Path) -> Option<image::Frame> {
     // The shell returns BGRA, which is also GPUI's pixel order.
     unsafe {
         let factory: IShellItemImageFactory =
@@ -59,7 +56,7 @@ pub fn icon(path: &Path) -> Option<Arc<RenderImage>> {
             return None;
         }
         let frame = image::Frame::new(image::RgbaImage::from_raw(32, 32, pixels)?);
-        Some(Arc::new(RenderImage::new(vec![frame])))
+        Some(frame)
     }
 }
 
