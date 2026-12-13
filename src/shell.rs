@@ -31,13 +31,15 @@ pub fn icon(path: &Path) -> Option<Arc<RenderImage>> {
         let bitmap = factory
             .GetImage(SIZE { cx: 32, cy: 32 }, SIIGBF_ICONONLY)
             .ok()?;
-        let mut info = BITMAPINFO::default();
-        info.bmiHeader = BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as _,
-            biWidth: 32,
-            biHeight: -32,
-            biPlanes: 1,
-            biBitCount: 32,
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as _,
+                biWidth: 32,
+                biHeight: -32,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut pixels = vec![0u8; 32 * 32 * 4];
@@ -130,10 +132,10 @@ unsafe extern "system" fn forward(
                 if ext.HandleMenuMsg2(msg, wp, lp, Some(&mut result)).is_ok() {
                     return result;
                 }
-            } else if let Ok(ext) = menu.cast::<IContextMenu2>() {
-                if ext.HandleMenuMsg(msg, wp, lp).is_ok() {
-                    return LRESULT(0);
-                }
+            } else if let Ok(ext) = menu.cast::<IContextMenu2>()
+                && ext.HandleMenuMsg(msg, wp, lp).is_ok()
+            {
+                return LRESULT(0);
             }
         }
         DefSubclassProc(hwnd, msg, wp, lp)
