@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Version tags now build and publish Windows and Linux x64 executables and macOS apps for Apple Silicon and Intel. Each GitHub Release includes SHA-256 checksums and notes from this changelog.
+
 ## [0.2.0-alpha.1] — 2026-12-13
 
 This preview covers the performance baseline and the first part of the browsing engine.

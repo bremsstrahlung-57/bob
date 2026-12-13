@@ -1,0 +1,163 @@
+name: Publish Bob
+run-name: Publish Bob ${{ inputs.tag || github.ref_name }}
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: publish-${{ inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  source:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Check the tag against the workspace version
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          test "$TAG" = "v$version"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
+          grep -Fq "## [$version]" CHANGELOG.md
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: macos-15
+            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      NAME: bob-${{ inputs.tag || github.ref_name }}-${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libfontconfig1-dev libwayland-dev libxcb1-dev libvulkan-dev libssl-dev libx11-xcb-dev libasound2-dev libx11-dev
+      - name: Check Metal compiler
+        if: runner.os == 'macOS'
+        run: xcrun -find metal || xcodebuild -downloadComponent MetalToolchain
+      - name: Build the file manager
+        run: cargo build --release --locked -p bob --bin bob
+      - name: Package Bob
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir dist
+          case "$RUNNER_OS" in
+            Windows)
+              cp target/release/bob.exe "dist/$NAME.exe"
+              ;;
+            Linux)
+              tar -czf "dist/$NAME.tar.gz" -C target/release bob
+              ;;
+            macOS)
+              mkdir -p Bob.app/Contents/MacOS
+              cp target/release/bob Bob.app/Contents/MacOS/
+              version=${TAG#v}
+              cat > Bob.app/Contents/Info.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Bob</string>
+            <key>CFBundleIdentifier</key><string>io.github.bremsstrahlung-57.bob</string>
+            <key>CFBundleExecutable</key><string>bob</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
+            <key>CFBundleVersion</key><string>$GITHUB_RUN_NUMBER</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+              plutil -lint Bob.app/Contents/Info.plist
+              codesign --force --sign - Bob.app
+              codesign --verify --strict Bob.app
+              ditto -c -k --keepParent Bob.app "dist/$NAME.zip"
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [source, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify packages and prepare release notes
+        env:
+          COMMIT: ${{ needs.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          file "dist/bob-$TAG-windows-x86_64.exe" | grep -q 'PE32+.*x86-64'
+          tar -tzf "dist/bob-$TAG-linux-x86_64.tar.gz" | grep -x bob
+          for arch in arm64 x86_64; do
+            unzip -tq "dist/bob-$TAG-macos-$arch.zip"
+            unzip -p "dist/bob-$TAG-macos-$arch.zip" Bob.app/Contents/MacOS/bob > "$RUNNER_TEMP/bob-$arch"
+            file -b "$RUNNER_TEMP/bob-$arch" | grep -F "$arch"
+          done
+          (cd dist && sha256sum bob-* > SHA256SUMS.txt)
+          awk -v heading="## [${TAG#v}]" 'index($0, heading)==1 { found=1; next } found && /^## / { exit } found' CHANGELOG.md > notes.md
+          test -s notes.md
+          sed -i "s|(docs/|(https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/|g" notes.md
+          cat >> notes.md <<'EOF'
+          ### Downloads
+
+          - Windows x64 — Download the EXE. It has no publisher signature.
+          - Linux x64 — Extract the tar.gz and run ./bob. Built on Ubuntu 24.04.
+          - macOS — Extract the ZIP for Apple Silicon (arm64) or Intel (x86_64). Bob.app is ad hoc signed and has no Apple notarization.
+
+          SHA256SUMS.txt contains the SHA-256 digest of each package.
+          EOF
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --title "Bob $TAG" --notes-file notes.md "${flags[@]}" dist/*

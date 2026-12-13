@@ -2,6 +2,19 @@
 
 See the [changelog](CHANGELOG.md) for version history and known limitations.
 
+## Downloads
+
+Choose a version on [GitHub Releases](https://github.com/bremsstrahlung-57/bob/releases). Preview versions are marked as pre-releases. Each download contains only the file manager.
+
+| Platform | Download | How to start |
+| --- | --- | --- |
+| Windows x64 | `windows-x86_64.exe` | Run the downloaded executable. It has no publisher signature. |
+| Linux x64 | `linux-x86_64.tar.gz` | Extract the archive and run `./bob`. Built on Ubuntu 24.04. |
+| macOS Apple Silicon | `macos-arm64.zip` | Extract the ZIP and open Bob.app. |
+| macOS Intel | `macos-x86_64.zip` | Extract the ZIP and open Bob.app. |
+
+The macOS apps have ad hoc signatures and no Apple notarization. Your OS may block these downloads. Compare the file's SHA-256 digest with `SHA256SUMS.txt` in the same release using `Get-FileHash` on Windows, `sha256sum` on Linux or `shasum -a 256` on macOS.
+
 A GPUI file manager for Windows, Linux and macOS. Bob opens the current directory by default. Pass a directory as the first argument to choose another location.
 
 ## Run
@@ -65,5 +78,7 @@ The second command creates 10,000 temporary files and measures one directory sca
 On Windows, `cargo test --locked wheel_in_window -- --ignored` opens a temporary GPUI window to test wheel input.
 
 ## Versioning
+
+Pushing a version tag starts [Publish Bob](.github/workflows/release.yml). The workflow checks the tagged version and changelog, then publishes only after every platform build succeeds. Tags with a pre-release suffix produce GitHub pre-releases. To publish an existing tag without moving it, run Publish Bob manually from the default branch and enter the tag. The workflow does not overwrite existing releases.
 
 All packages inherit the version in the root Cargo.toml under `[workspace.package]`. Record changes under Unreleased in [CHANGELOG.md](CHANGELOG.md). For each release, move those notes to a dated version heading, update the workspace version and regenerate Cargo.lock with Cargo. The workspace tests check that the current version has a changelog entry. Git version tags use the form `vMAJOR.MINOR.PATCH`, with a suffix such as `-alpha.1` for previews.
