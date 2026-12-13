@@ -695,6 +695,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bob-bench"
+version = "0.1.0"
+dependencies = [
+ "bob-fs-backend",
+ "bob-model",
+]
+
+[[package]]
 name = "bob-core"
 version = "0.1.0"
 
