@@ -712,6 +712,7 @@ name = "bob-fs-backend"
 version = "0.1.0"
 dependencies = [
  "bob-core",
+ "windows 0.61.3",
 ]
 
 [[package]]

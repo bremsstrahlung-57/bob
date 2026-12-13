@@ -1,6 +1,6 @@
 pub mod trace;
 use std::{collections::HashMap, path::PathBuf};
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,

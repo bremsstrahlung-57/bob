@@ -1,4 +1,4 @@
-use bob_fs_backend::scan;
+use bob_fs_backend::{Standard, scan_with};
 use bob_model::matching;
 use std::{
     env, fs, io,
@@ -50,9 +50,28 @@ fn deep(root: &Path) -> io::Result<PathBuf> {
 
 fn measure(path: &Path, count: usize) -> io::Result<()> {
     let start = Instant::now();
-    let rows = scan(path)?;
+    let rows = scan_with(&Standard, path)?;
     let scan_time = start.elapsed();
     assert_eq!(rows.len(), count);
+    #[cfg(windows)]
+    if count <= 100_000 {
+        use bob_fs_backend::{Backend, Win32};
+        for (label, backend) in [
+            ("Win32", &Win32 as &dyn Backend),
+            ("std", &Standard),
+            ("std", &Standard),
+            ("Win32", &Win32),
+        ] {
+            let start = Instant::now();
+            let other = scan_with(backend, path)?;
+            let elapsed = start.elapsed();
+            assert_eq!(rows.len(), other.len());
+            for (a, b) in rows.iter().zip(&other) {
+                assert_eq!(a, b);
+            }
+            println!("count={count} backend={label} scan_sort={elapsed:?}");
+        }
+    }
     let start = Instant::now();
     let hits = matching(&rows, "東京", true, None).collect::<Vec<_>>();
     let filter_time = start.elapsed();
@@ -115,11 +134,29 @@ fn main() -> io::Result<()> {
 
 #[test]
 fn fixture_round_trip() -> io::Result<()> {
+    use bob_fs_backend::{Backend, Mock, scan};
     let root = Fixture::new()?;
     let leaf = deep(&root.0)?;
     assert!(leaf.to_string_lossy().encode_utf16().count() > 260);
     measure(&leaf, 1)?;
-    measure(&populate(&root.0, 101)?, 101)?;
+    let folder = populate(&root.0, 101)?;
+    fs::create_dir(folder.join(".hidden"))?;
+    measure(&folder, 102)?;
+    let mock = Mock(scan(&folder)?);
+    let backends: &[&dyn Backend] = &[
+        &mock,
+        &Standard,
+        #[cfg(windows)]
+        &bob_fs_backend::Win32,
+    ];
+    for backend in backends {
+        let mut seen = 0;
+        backend.visit(&folder, &mut |_| {
+            seen += 1;
+            false
+        })?;
+        assert_eq!(seen, 1);
+    }
     let path = root.0.clone();
     drop(root);
     assert!(!path.try_exists()?);

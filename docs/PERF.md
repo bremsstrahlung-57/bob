@@ -46,6 +46,17 @@ File Pilot and Bob ran consecutively. Explorer needed a separate run after addin
 
 The separate release run of `bob-bench 10k` with capacity reporting measured 330 bytes per entry rounded up. It includes reserved row slots and path, display name and lowercase key capacities. It excludes allocator overhead, Git, selection and rendering. Temporary directory length affects this value. Desktop CI prints it on each OS. A timing regression threshold on shared runners remains uncalibrated.
 
+## M1 enumeration comparison
+
+On the same machine, a separate release `bob-bench 10k` run warmed the folder with std and checked each sorted result against it, including metadata. The million-file benchmark was cleaning up in the background. Times below follow execution order.
+
+| Fixture | Win32 | std | std | Win32 |
+| --- | ---: | ---: | ---: | ---: |
+| Deep Unicode leaf | 2.0821 ms | 428.3 µs | 435.2 µs | 1.1848 ms |
+| 10,000 files | 74.6232 ms | 105.687 ms | 51.1544 ms | 45.8336 ms |
+
+Win32 was faster in each adjacent comparison on the flat folder. The single-entry result favors std. Retest on network shares and with background work stopped. The intervals overlap across runs.
+
 ## Traces
 
 Set `BOB_TRACE=1` in the process environment and redirect standard error. The benchmark writes CSV after measurement. Bob writes after the event loop returns. The bounded buffer discards excess events. Times are process-relative nanoseconds. A render span ends at element construction, before display. No filenames or key values are logged.

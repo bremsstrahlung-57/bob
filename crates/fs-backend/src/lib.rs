@@ -1,37 +1,90 @@
 use bob_core::{Entry, Repo};
 use std::{fs, io, path::Path, process::Command};
+
+#[cfg(windows)]
+mod win32;
+#[cfg(windows)]
+pub use win32::Win32;
+
+pub trait Backend: Send + Sync {
+    /// Stop when the receiver returns false.
+    fn visit(&self, folder: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> io::Result<()>;
+}
+
+pub struct Standard;
+
+pub struct Mock(pub Vec<Entry>);
+
+impl Backend for Mock {
+    fn visit(&self, _: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        for row in &self.0 {
+            if !emit(row.clone()) {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Backend for Standard {
+    fn visit(&self, folder: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        for item in fs::read_dir(folder)? {
+            let item = item?;
+            let name = item.file_name().to_string_lossy().into_owned();
+            let kind = item.file_type()?;
+            let dir = kind.is_dir() || (kind.is_symlink() && item.path().is_dir());
+            let metadata = item.metadata().ok();
+            let hidden = name.starts_with('.');
+            #[cfg(windows)]
+            let hidden = {
+                use std::os::windows::fs::MetadataExt;
+                hidden
+                    || metadata
+                        .as_ref()
+                        .is_some_and(|m| m.file_attributes() & 2 != 0)
+            };
+            if !emit(Entry {
+                path: item.path(),
+                key: name.to_lowercase(),
+                name,
+                dir,
+                hidden,
+                modified: metadata.as_ref().and_then(|m| m.modified().ok()),
+                bytes: if kind.is_file() {
+                    metadata.map(|m| m.len())
+                } else {
+                    None
+                },
+            }) {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn scan(folder: &Path) -> io::Result<Vec<Entry>> {
+    scan_with(default_backend(), folder)
+}
+
+pub fn default_backend() -> &'static dyn Backend {
+    #[cfg(windows)]
+    {
+        &Win32
+    }
+    #[cfg(not(windows))]
+    {
+        &Standard
+    }
+}
+
+pub fn scan_with(backend: &dyn Backend, folder: &Path) -> io::Result<Vec<Entry>> {
     let _scan = bob_core::trace::span("scan");
     let mut rows = Vec::new();
-    for item in fs::read_dir(folder)? {
-        let item = item?;
-        let name = item.file_name().to_string_lossy().into_owned();
-        let kind = item.file_type()?;
-        let dir = kind.is_dir() || (kind.is_symlink() && item.path().is_dir());
-        let metadata = item.metadata().ok();
-        let hidden = name.starts_with('.');
-        #[cfg(windows)]
-        let hidden = {
-            use std::os::windows::fs::MetadataExt;
-            hidden
-                || metadata
-                    .as_ref()
-                    .is_some_and(|m| m.file_attributes() & 2 != 0)
-        };
-        rows.push(Entry {
-            path: item.path(),
-            key: name.to_lowercase(),
-            name,
-            dir,
-            hidden,
-            modified: metadata.as_ref().and_then(|m| m.modified().ok()),
-            bytes: if kind.is_file() {
-                metadata.map(|m| m.len())
-            } else {
-                None
-            },
-        });
-    }
+    backend.visit(folder, &mut |row| {
+        rows.push(row);
+        true
+    })?;
     let _sort = bob_core::trace::span("sort");
     rows.sort_unstable_by(|a, b| {
         b.dir
