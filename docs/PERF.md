@@ -8,6 +8,43 @@ Use generated folders of 10,000, 100,000 and 1,000,000 entries, Unicode names an
 
 For input measure the delay from dispatch to a changed selection on screen. Report the nearest-rank p99 and the sample count. Require Bob to be strictly faster than File Pilot and below a display interval. Measure scrolling separately. Idle acceptance requires both zero CPU and no timer wakeups. CI memory and performance limits need repeatable measurements on a stable runner.
 
-## Results
+## Windows machine
 
-Pending measurement.
+Windows 11 Pro build 26300, Intel Core i5-8265U, 8,459,948,032 bytes physical memory, 1366 × 768 at 60 Hz. Temporary files were on C: NTFS. Rust 1.100.1, MSVC. Explorer 10.0.26100.10248 and File Pilot 0.7.0.0. Measurements below are local observations, not release guarantees.
+
+## Selection response
+
+Run in PowerShell with the File Pilot executable path adjusted for the machine.
+
+```powershell
+cargo build --locked -p bob
+cargo run --locked --release -p bob-bench -- 10k pwsh -NoProfile -File tools/desktop.ps1 -FilePilot D:\FPilot.exe -Bob (Resolve-Path target/debug/bob.exe).Path -Folder
+```
+
+The probe needs an unobscured interactive desktop. It opens the same 10,000-file folder in each app, waits for loading, then alternates Up and Down between adjacent rows. It measures from a foreground check and key message dispatch to matching at least 90% of the changed pixels in a narrow vertical strip of the desktop. Each sample includes GDI capture time. This is software input to desktop readback. It excludes physical keyboard and display scanout. It does not measure scrolling or folder startup.
+
+| App | Valid samples | Lower median (ms) | p99 (ms) | Maximum (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Explorer | 100 | 20.056 | 36.1009 | 36.1577 |
+| File Pilot | 100 | 27.7438 | 38.0826 | 38.643 |
+| Bob dev, 9bc56dd UI | 100 | 53.1842 | 67.2218 | 70.0221 |
+
+File Pilot and Bob ran consecutively. Explorer needed a separate run after adding UI Automation focus on its file list. Runs that lost focus or failed to match pixels were rejected. The larger fixture was being generated in the background. Cache state was uncontrolled. Repeat with release Bob and an otherwise idle machine before attributing costs to GPUI. The dev executable measured 42,058,752 bytes using Get-Item. That includes Bob and all linked dependencies.
+
+**Budget.** Require selection p99 below both the measured File Pilot p99 and one refresh interval (1000 ms divided by measured Hz). No scrolling frame may exceed the same interval. Bob missed the selection target. This sample cannot establish a toolkit blocker. No comparative data yet for startup, dragging or accessibility.
+
+## Engine baseline
+
+`cargo run --locked --release -p bob-bench -- all` creates new temporary folders, then times one std::fs::read_dir scan including metadata, lowercase keys and sort, followed by collecting matches for 東京. Every hundredth flat filename has a Unicode prefix. The deep tree ends in a Unicode filename. The cache was not flushed. Times include any background load. This run used the original scan implementation before trace instrumentation.
+
+| Fixture | Scan and sort | Filter | Matches |
+| --- | ---: | ---: | ---: |
+| Deep leaf, parent path of 454 UTF-16 units | 457.9 µs | 600 ns | 0 |
+| 10,000 | 28.565 ms | 596.2 µs | 100 |
+| 100,000 | 1.1599568 s | 14.5658 ms | 1,000 |
+
+The separate release run of `bob-bench 10k` with capacity reporting measured 330 bytes per entry rounded up. It includes reserved row slots and path, display name and lowercase key capacities. It excludes allocator overhead, Git, selection and rendering. Temporary directory length affects this value. Desktop CI prints it on each OS. A timing regression threshold on shared runners remains uncalibrated.
+
+## Traces
+
+Set `BOB_TRACE=1` in the process environment and redirect standard error. The benchmark writes CSV after measurement. Bob writes after the event loop returns. The bounded buffer discards excess events. Times are process-relative nanoseconds. A render span ends at element construction, before display. No filenames or key values are logged.

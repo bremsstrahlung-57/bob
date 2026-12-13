@@ -25,3 +25,4 @@ jobs:
         run: xcrun -find metal || xcodebuild -downloadComponent MetalToolchain
       - run: cargo test --workspace --locked
       - run: cargo build --workspace --locked
+      - run: cargo run --release --locked -p bob-bench -- 10k

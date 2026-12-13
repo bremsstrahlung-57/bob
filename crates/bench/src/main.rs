@@ -56,14 +56,20 @@ fn measure(path: &Path, count: usize) -> io::Result<()> {
     let start = Instant::now();
     let hits = matching(&rows, "東京", true, None).collect::<Vec<_>>();
     let filter_time = start.elapsed();
+    let storage = rows.capacity() * size_of::<bob_core::Entry>()
+        + rows
+            .iter()
+            .map(|row| row.path.capacity() + row.name.capacity() + row.key.capacity())
+            .sum::<usize>();
     if count == 1 {
         assert_eq!(rows[0].name, "नमस्ते-🌿.txt");
     } else {
         assert_eq!(hits.len(), count.div_ceil(100));
     }
     println!(
-        "count={count} scan_sort={scan_time:?} filter={filter_time:?} matches={}",
-        hits.len()
+        "count={count} scan_sort={scan_time:?} filter={filter_time:?} matches={} row_capacity_bytes_per_entry={}",
+        hits.len(),
+        storage.div_ceil(count)
     );
     Ok(())
 }
