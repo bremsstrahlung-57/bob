@@ -42,6 +42,7 @@ File Pilot and Bob ran consecutively. Explorer needed a separate run after addin
 | Deep leaf, parent path of 454 UTF-16 units | 457.9 µs | 600 ns | 0 |
 | 10,000 | 28.565 ms | 596.2 µs | 100 |
 | 100,000 | 1.1599568 s | 14.5658 ms | 1,000 |
+| 1,000,000 | 16.8076927 s | 57.3991 ms | 10,000 |
 
 The separate release run of `bob-bench 10k` with capacity reporting measured 330 bytes per entry rounded up. It includes reserved row slots and path, display name and lowercase key capacities. It excludes allocator overhead, Git, selection and rendering. Temporary directory length affects this value. Desktop CI prints it on each OS. A timing regression threshold on shared runners remains uncalibrated.
 
