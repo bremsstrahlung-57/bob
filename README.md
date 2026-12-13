@@ -1,5 +1,7 @@
 # Bob
 
+See the [changelog](CHANGELOG.md) for version history and known limitations.
+
 A GPUI file manager for Windows, Linux and macOS. Bob opens the current directory by default. Pass a directory as the first argument to choose another location.
 
 ## Run
@@ -21,6 +23,8 @@ Right-click a file, folder or selection for actions and properties. Right-click 
 Hold Ctrl and scroll up for larger icons or down for more detail. The bottom-right view button and **View** menu offer Details, List, Columns, and medium, large or extra-large icons. The icon views show previews for common image files.
 
 Filter matches part of a name in the current directory, ignoring case. Hidden shows dotfiles and files with the Windows hidden attribute in gray.
+
+Large folders appear in batches. You can select entries before the scan finishes. Bob watches the open folder for changes and scans it again after a short burst of events. If watching is unavailable, use F5.
 
 | Action | Keys |
 | --- | --- |
@@ -52,10 +56,14 @@ Existing destinations are never replaced. Cut and paste works within one filesys
 ## Checks
 
 ```sh
-cargo test --locked
+cargo test --workspace --locked
 cargo test --locked large_folder -- --ignored --nocapture
 ```
 
 The second command creates 10,000 temporary files and measures one directory scan with sorting and one name filter. It excludes file creation, rendering and Git. Use the same build profile, machine and directory contents when comparing runs.
 
 On Windows, `cargo test --locked wheel_in_window -- --ignored` opens a temporary GPUI window to test wheel input.
+
+## Versioning
+
+All packages inherit the version in the root Cargo.toml under `[workspace.package]`. Record changes under Unreleased in [CHANGELOG.md](CHANGELOG.md). For each release, move those notes to a dated version heading, update the workspace version and regenerate Cargo.lock with Cargo. The workspace tests check that the current version has a changelog entry. Git version tags use the form `vMAJOR.MINOR.PATCH`, with a suffix such as `-alpha.1` for previews.

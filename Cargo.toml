@@ -2,9 +2,12 @@
 members = ["crates/*"]
 resolver = "3"
 
+[workspace.package]
+version = "0.2.0-alpha.1"
+
 [package]
 name = "bob"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]

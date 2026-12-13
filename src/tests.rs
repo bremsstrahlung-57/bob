@@ -5,6 +5,17 @@ use bob_model::{Sort, matching};
 use std::{fs, path::PathBuf, process::Command};
 
 struct Temp(PathBuf);
+
+#[test]
+fn current_version_has_a_changelog_entry() {
+    let heading = concat!("## [", env!("CARGO_PKG_VERSION"), "]");
+    assert!(
+        include_str!("../CHANGELOG.md")
+            .lines()
+            .any(|line| line.starts_with(heading))
+    );
+}
+
 impl Temp {
     fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!(

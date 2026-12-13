@@ -1,0 +1,36 @@
+# Bob changelog
+
+## Unreleased
+
+## [0.2.0-alpha.1] — 2026-12-13
+
+This preview covers the performance baseline and the first part of the browsing engine.
+
+### Browsing
+
+- Large folders start showing entries during enumeration. Later batches share the earlier pages. Selection follows the same row as sorting changes its position within a scan.
+- Sorting and filtering run in the background. Bob discards results from older queries and folders.
+- The open directory now refreshes automatically. Bob combines bursts of native file events, pairs rename notifications and requests a fresh scan when events are lost. Edits and confirmations defer refresh.
+- Windows uses large-buffer Win32 enumeration and falls back to the standard reader when the initial search fails. Linux and macOS keep the standard reader.
+
+### Development and measurement
+
+- Split file data, enumeration, sorting, jobs, shell integration, watching and benchmarks into workspace packages. The Bob executable still owns the GPUI window.
+- Added temporary fixtures for deep paths, Unicode names and directories with 10,000, 100,000 or 1,000,000 files. Added a separate simulated million-entry window test.
+- Added optional timing traces, Windows selection and idle probes, and an empty GPUI window for comparison. See [performance results and methods](docs/PERF.md).
+- Desktop CI now checks the entire workspace and reports entry storage for the 10,000-file benchmark on Windows, Linux and macOS.
+
+### Fixes
+
+- Updated GitHub Actions checkout to v7.0.1 for SHA-256 repositories. The workflow verifies the exact event commit and also runs on pushes to master.
+
+### Known limits
+
+- Interaction during a physical million-entry scan remains unverified. The baseline measurements predate streaming.
+- A full refresh can clear selection. Name sorting is still lexical. The Windows accessibility and idle CPU issues remain open.
+- File operations still use the original implementation. A failed copy can leave partial output. File clipboard operations remain local to Bob. Undo, redo and the job journal are pending.
+
+## [0.1.0] — 2026-12-13
+
+- Initial GPUI file browser with navigation, selection, view modes, name filtering, sorting and Git status.
+- Added basic file operations, application discovery, properties and Windows shell menus.
