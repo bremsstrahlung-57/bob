@@ -1,0 +1,201 @@
+use crate::files::*;
+use std::{fs, path::PathBuf, process::Command};
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "bob-{name}-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap()
+    }
+}
+
+#[test]
+fn file_operations() {
+    let root = Temp::new("files");
+    let folder = root.0.join("Z");
+    fs::create_dir(&folder).unwrap();
+    let source = folder.join("data");
+    fs::write(&source, "keep").unwrap();
+    for bad in ["", "..", ".", "foo/bar", "../x", "a/"] {
+        assert!(destination(&folder, bad).is_err())
+    }
+    let target = destination(&root.0, "backup").unwrap();
+    copy(&folder, &target).unwrap();
+    assert_eq!(fs::read(target.join("data")).unwrap(), b"keep");
+    assert!(copy(&folder, &folder.join("loop")).is_err());
+    let file = root.0.join("A");
+    fs::write(&file, "old").unwrap();
+    assert!(copy(&source, &file).is_err());
+    assert!(renamore::rename_exclusive(&source, &file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"old");
+    renamore::rename_exclusive(&source, folder.join("new")).unwrap();
+    let rows = scan(&root.0).unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["backup", "Z", "A"]
+    );
+    assert_eq!(rows[2].bytes, Some(3));
+}
+
+#[test]
+fn nested_repo() {
+    let root = Temp::new("git");
+    let sub = root.0.join("sub folder");
+    fs::create_dir_all(sub.join("child")).unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&root.0)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    git(&["init", "-q", "-b", "example"]);
+    fs::write(sub.join("child/a"), "old").unwrap();
+    assert_eq!(
+        status(&sub.join("child")).unwrap().changes["a"],
+        "Untracked"
+    );
+    git(&["add", "."]);
+    fs::write(sub.join("child/a"), "changed").unwrap();
+    fs::write(sub.join("loose file"), "").unwrap();
+    let repo = status(&sub).unwrap();
+    assert_eq!(repo.root.as_ref(), Some(&root.0));
+    assert!(repo.branch.contains("example"));
+    assert_eq!(repo.changes["child"], "Partial");
+    assert_eq!(repo.changes["loose file"], "Untracked");
+    fs::write(sub.join(".hidden"), "").unwrap();
+    let rows = scan(&sub).unwrap();
+    assert_eq!(matching(&rows, "", false, None).count(), 2);
+    assert_eq!(matching(&rows, "", true, None).count(), 3);
+    assert_eq!(matching(&rows, "file", true, Some(&repo)).count(), 1);
+    assert_eq!(status(&sub.join("child")).unwrap().changes["a"], "Partial");
+    git(&["add", "sub folder/child/a"]);
+    assert_eq!(status(&sub).unwrap().changes["child"], "Staged");
+    fs::write(sub.join("child/other"), "").unwrap();
+    assert_eq!(status(&sub).unwrap().changes["child"], "Mixed");
+    fs::remove_file(sub.join("child/a")).unwrap();
+    let child = status(&sub.join("child")).unwrap();
+    assert_eq!(child.deleted, 1);
+    assert_eq!(child.changes["a"], "Deleted");
+}
+
+#[test]
+fn sorting_keeps_folders_first() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let root = Temp::new("sorting");
+    fs::create_dir(root.0.join("zz")).unwrap();
+    fs::write(root.0.join("a.TXT"), "10").unwrap();
+    fs::write(root.0.join("b.rs"), "1234567890").unwrap();
+    fs::write(root.0.join("c.txt"), "ab").unwrap();
+    let mut rows = scan(&root.0).unwrap();
+    for (row, seconds) in rows.iter_mut().zip([0, 3, 1, 2]) {
+        row.modified = Some(UNIX_EPOCH + Duration::from_secs(seconds));
+    }
+    let mut repo = Repo::default();
+    repo.changes.insert("b.rs".into(), "Modified".into());
+    repo.changes.insert("a.TXT".into(), "Staged".into());
+    let sorted = |column: Sort, descending| {
+        let mut list = matching(&rows, "", false, None).collect::<Vec<_>>();
+        column.order(&mut list, &rows, &repo, descending);
+        list
+    };
+    assert_eq!(sorted(Sort::Name, true), [0, 3, 2, 1]);
+    assert_eq!(sorted(Sort::Size, false), [0, 1, 3, 2]);
+    assert_eq!(sorted(Sort::Size, true), [0, 2, 1, 3]);
+    assert_eq!(sorted(Sort::Kind, false), [0, 2, 1, 3]);
+    assert_eq!(sorted(Sort::Modified, true), [0, 1, 3, 2]);
+    assert_eq!(sorted(Sort::Git, false), [0, 3, 2, 1]);
+}
+
+#[test]
+#[ignore]
+fn large_folder() {
+    let root = Temp::new("speed");
+    for i in 0..10000 {
+        fs::File::create(root.0.join(format!("item-{i}"))).unwrap();
+    }
+    let start = std::time::Instant::now();
+    let rows = scan(&root.0).unwrap();
+    assert_eq!(rows.len(), 10000);
+    eprintln!("10k scan and sort {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    assert_eq!(
+        matching(&rows, "item-99", false, None)
+            .collect::<Vec<_>>()
+            .len(),
+        111
+    );
+    eprintln!("filter {:?}", start.elapsed());
+}
+
+#[test]
+fn zoom_stops_at_each_end() {
+    use crate::views::Layout::{self, *};
+    assert_eq!(Details.next(false), Details);
+    assert_eq!(ExtraLarge.next(true), ExtraLarge);
+    for pair in Layout::ALL.windows(2) {
+        assert_eq!(pair[0].next(true), pair[1]);
+        assert_eq!(pair[1].next(false), pair[0]);
+    }
+    assert_eq!(ExtraLarge.columns(100.), 1);
+    assert_eq!(Medium.columns(930.), 8);
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "opens a GPUI window"]
+fn wheel_in_window() {
+    use crate::{Browser, views::Layout};
+    use gpui::{AppContext, Application, ScrollDelta, ScrollWheelEvent, point, px};
+    let passed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let finished = passed.clone();
+    Application::new()
+        .with_assets(gpui_component_assets::Assets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            cx.open_window(Default::default(), move |w, cx| {
+                let browser = cx.new(|cx| Browser::new(w, cx));
+                let view = browser.clone();
+                w.on_next_frame(move |w, cx| {
+                    let mut event = ScrollWheelEvent {
+                        delta: ScrollDelta::Lines(point(0., 3.)),
+                        ..Default::default()
+                    };
+                    let mut send = |event: ScrollWheelEvent| {
+                        view.update(cx, |this, cx| this.on_wheel(&event, w, cx));
+                        view.read(cx).layout
+                    };
+                    let mut ok = send(event.clone()) == Layout::Details;
+                    event.modifiers.control = true;
+                    for layout in Layout::ALL.into_iter().skip(1) {
+                        ok &= send(event.clone()) == layout;
+                    }
+                    event.delta = ScrollDelta::Pixels(point(px(0.), px(-12.)));
+                    ok &= send(event.clone()) == Layout::ExtraLarge;
+                    ok &= send(event) == Layout::Large;
+                    finished.store(ok, std::sync::atomic::Ordering::Relaxed);
+                    cx.quit();
+                });
+                cx.new(|cx| gpui_component::Root::new(browser, w, cx))
+            })
+            .unwrap();
+        });
+    assert!(passed.load(std::sync::atomic::Ordering::Relaxed));
+}

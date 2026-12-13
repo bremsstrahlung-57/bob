@@ -1,0 +1,27 @@
+name: Desktop builds
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libfontconfig1-dev libwayland-dev libxcb1-dev libvulkan-dev libssl-dev libx11-xcb-dev libasound2-dev libx11-dev
+      - name: Check Metal compiler
+        if: runner.os == 'macOS'
+        run: xcrun -find metal || xcodebuild -downloadComponent MetalToolchain
+      - run: cargo test --locked
+      - run: cargo build --locked
