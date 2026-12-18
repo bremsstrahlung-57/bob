@@ -64,6 +64,7 @@ struct Browser {
     input: Entity<InputState>,
     focus: FocusHandle,
     query: String,
+    writing_clipboard: bool,
     clipboard: Option<(Vec<PathBuf>, bool)>,
     message: String,
 }
@@ -175,6 +176,7 @@ impl Browser {
             input,
             focus,
             query: String::new(),
+            writing_clipboard: false,
             clipboard: None,
             message: String::new(),
         };
@@ -366,6 +368,10 @@ impl Browser {
         cx.notify();
     }
 
+    fn can_paste(&self) -> bool {
+        !self.busy && !self.writing_clipboard && (cfg!(windows) || self.clipboard.is_some())
+    }
+
     fn command(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
         if self.picker {
             self.picker = false;
@@ -517,41 +523,76 @@ impl Browser {
             "file" => self.prompt(Mode::File, w, cx),
             "f2" => self.prompt(Mode::Rename, w, cx),
             "delete" => self.prompt(Mode::Trash, w, cx),
-            "copy" | "cut" => {
-                if !self.selected.is_empty() {
-                    self.clipboard = Some((self.paths(), key == "cut"))
+            "copy" | "cut" if !self.writing_clipboard && !self.selected.is_empty() => {
+                let paths = self.paths();
+                let cut = key == "cut";
+                #[cfg(not(windows))]
+                {
+                    self.clipboard = Some((paths, cut));
+                }
+                #[cfg(windows)]
+                {
+                    self.writing_clipboard = true;
+                    let write = cx.background_executor().spawn(async move {
+                        shell::clipboard::write(&paths, cut).map(|_| paths.len())
+                    });
+                    cx.spawn(async move |view, cx| {
+                        let result = write.await;
+                        _ = view.update(cx, |this, cx| {
+                            this.writing_clipboard = false;
+                            this.message = match result {
+                                Ok(n) => {
+                                    format!("{} {n} item(s)", if cut { "Cut" } else { "Copied" })
+                                }
+                                Err(error) => format!("Clipboard unavailable · {error}"),
+                            };
+                            cx.notify();
+                        });
+                    })
+                    .detach();
                 }
             }
-            "paste" | "paste-in" if !self.busy => {
-                if let Some((paths, cut)) = self.clipboard.clone() {
-                    let folder = if key == "paste-in" {
-                        let Some(target) = self.current().filter(|r| r.dir) else {
-                            return;
-                        };
-                        target.path.clone()
-                    } else {
-                        self.folder.clone()
+            "paste" | "paste-in" if self.can_paste() => {
+                let folder = if key == "paste-in" {
+                    let Some(target) = self.current().filter(|r| r.dir) else {
+                        return;
                     };
-                    if cut {
-                        self.clipboard = None;
-                    }
-                    self.run(
-                        move || {
-                            for path in paths {
-                                let dest = folder.join(path.file_name().unwrap());
-                                let result = if cut {
-                                    renamore::rename_exclusive(&path, &dest)
-                                } else {
-                                    bob_jobs::copy(&path, &dest)
-                                };
-                                result.map_err(|e| {
-                                    io::Error::other(format!("Stopped at {} · {e}", path.display()))
-                                })?;
-                            }
-                            Ok(())
-                        },
-                        cx,
-                    )
+                    target.path.clone()
+                } else {
+                    self.folder.clone()
+                };
+                #[cfg(not(windows))]
+                let selection = self.clipboard.clone().unwrap();
+                self.run(
+                    move || {
+                        #[cfg(windows)]
+                        let selection = shell::clipboard::read().map_err(io::Error::other)?;
+                        let (paths, cut) = selection;
+                        if paths.is_empty() {
+                            return Err(io::Error::other("No files on clipboard"));
+                        }
+                        for path in paths {
+                            let dest =
+                                folder
+                                    .join(path.file_name().ok_or_else(|| {
+                                        io::Error::other("Cannot paste a volume")
+                                    })?);
+                            let result = if cut {
+                                renamore::rename_exclusive(&path, &dest)
+                            } else {
+                                bob_jobs::copy(&path, &dest)
+                            };
+                            result.map_err(|e| {
+                                io::Error::other(format!("Stopped at {} · {e}", path.display()))
+                            })?;
+                        }
+                        Ok(())
+                    },
+                    cx,
+                );
+                #[cfg(not(windows))]
+                if self.clipboard.as_ref().is_some_and(|(_, cut)| *cut) {
+                    self.clipboard = None;
                 }
             }
             _ => {}

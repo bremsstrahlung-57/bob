@@ -20,7 +20,7 @@ impl Browser {
             "backspace" => self.folder.parent().is_none(),
             "copy" | "cut" | "delete" => self.selected.is_empty(),
             "f2" => self.selected.len() != 1,
-            "paste" => self.clipboard.is_none() || self.busy,
+            "paste" => !self.can_paste(),
             _ => false,
         };
         row()

@@ -1,4 +1,5 @@
 #![cfg(windows)]
+pub mod clipboard;
 use std::path::{Path, PathBuf};
 use windows::{
     Win32::{

@@ -52,10 +52,8 @@ impl Browser {
                 .item(item("Cut", "cut"))
                 .item(item("Copy", "copy").icon(I::Copy));
             if folder {
-                menu = menu.item(
-                    item("Paste into folder", "paste-in")
-                        .disabled(browser.clipboard.is_none() || browser.busy),
-                )
+                menu =
+                    menu.item(item("Paste into folder", "paste-in").disabled(!browser.can_paste()))
             }
             menu = menu
                 .item(item("Copy path", "paths"))
@@ -75,7 +73,7 @@ impl Browser {
                         .icon(I::File)
                         .disabled(browser.busy),
                 )
-                .item(item("Paste", "paste").disabled(browser.clipboard.is_none() || browser.busy))
+                .item(item("Paste", "paste").disabled(!browser.can_paste()))
                 .separator()
                 .item(item("Select all", "all").disabled(browser.visible.is_empty()))
                 .item(item("Filter names…", "find").icon(I::Search))
