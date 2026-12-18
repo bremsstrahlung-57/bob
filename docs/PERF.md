@@ -48,6 +48,12 @@ The separate release run of `bob-bench 10k` with capacity reporting measured 330
 
 ## M1 enumeration comparison
 
+### Simulated interaction on Windows
+
+On 2026-12-18 the Windows machine above ran `cargo test --locked -p bob million_in_window -- --ignored --nocapture` in the unoptimized test profile. A generated backend emitted one million sequential names into a real GPUI window. With cached natural keys the first observed update showed 512 rows at 87.8887 ms. The Down command selected a row at 88.022 ms and the same path remained selected when all rows were available at 1.9428292 s. This single sample measures model state from window setup, excluding physical enumeration and pixel presentation.
+
+### Physical enumeration
+
 On the same machine, a separate release `bob-bench 10k` run warmed the folder with std and checked each sorted result against it, including metadata. The million-file benchmark was cleaning up in the background. Times below follow execution order.
 
 | Fixture | Win32 | std | std | Win32 |

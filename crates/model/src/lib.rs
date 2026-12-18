@@ -2,6 +2,41 @@ mod stream;
 use bob_core::{Entry, Repo};
 use std::path::Path;
 pub use stream::{Rows, stream};
+
+#[derive(Default)]
+struct NameKeys {
+    bytes: Vec<u8>,
+    ends: Vec<usize>,
+}
+
+impl NameKeys {
+    fn push(&mut self, name: &str) {
+        let mut rest = name.as_bytes();
+        while let Some((&byte, tail)) = rest.split_first() {
+            if !byte.is_ascii_digit() {
+                self.bytes.push(byte);
+                rest = tail;
+                continue;
+            }
+            // Compare significant digit counts first, without parsing a bounded integer.
+            let len = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+            let digits = &rest[..len];
+            let zeros = digits.iter().take_while(|&&c| c == b'0').count();
+            self.bytes.push(b'0');
+            self.bytes
+                .extend_from_slice(&((len - zeros) as u32).to_be_bytes());
+            self.bytes.extend_from_slice(&digits[zeros..]);
+            self.bytes.extend_from_slice(&(zeros as u32).to_be_bytes());
+            rest = &rest[len..];
+        }
+        self.ends.push(self.bytes.len());
+    }
+
+    fn get(&self, index: usize) -> &[u8] {
+        let start = if index == 0 { 0 } else { self.ends[index - 1] };
+        &self.bytes[start..self.ends[index]]
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
     Name,
@@ -27,14 +62,32 @@ impl Sort {
         repo: &Repo,
         descending: bool,
     ) {
+        let mut keys = NameKeys::default();
+        if let Some(&last) = visible.iter().max() {
+            for i in 0..=last {
+                keys.push(&rows[i].key);
+            }
+        }
+        self.order_with(visible, rows, repo, descending, |i| keys.get(i))
+    }
+
+    fn order_with<'a, T: std::ops::Index<usize, Output = Entry> + ?Sized>(
+        self,
+        visible: &mut [usize],
+        rows: &T,
+        repo: &Repo,
+        descending: bool,
+        key: impl Fn(usize) -> &'a [u8],
+    ) {
         visible.sort_unstable_by(|&left, &right| {
             let a = &rows[left];
             let b = &rows[right];
+            let by_name = || key(left).cmp(key(right)).then_with(|| a.path.cmp(&b.path));
             b.dir
                 .cmp(&a.dir)
                 .then_with(|| {
                     let ordering = match self {
-                        Self::Name => a.key.cmp(&b.key).then_with(|| a.path.cmp(&b.path)),
+                        Self::Name => by_name(),
                         Self::Size => a.bytes.cmp(&b.bytes),
                         Self::Kind => extension(a).cmp(extension(b)),
                         Self::Modified => a.modified.cmp(&b.modified),
@@ -46,8 +99,7 @@ impl Sort {
                         ordering
                     }
                 })
-                .then_with(|| a.key.cmp(&b.key))
-                .then_with(|| a.path.cmp(&b.path))
+                .then_with(by_name)
         });
     }
 }
