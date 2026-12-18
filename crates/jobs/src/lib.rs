@@ -118,6 +118,25 @@ fn copy_item(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::R
             let child = child?;
             copy_item(&child.path(), &target.join(child.file_name()), progress)?;
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+            use windows::Win32::Storage::FileSystem::{
+                FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES,
+            };
+            let dir = fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES.0)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+                .open(target)?;
+            dir.set_times(
+                fs::FileTimes::new()
+                    .set_created(info.created()?)
+                    .set_modified(info.modified()?)
+                    .set_accessed(info.accessed()?),
+            )?;
+        }
+        #[cfg(unix)]
+        fs::File::open(target)?.set_modified(info.modified()?)?;
         fs::set_permissions(target, info.permissions())?;
     } else if info.is_file() {
         copy_file(source, target, &info, progress)?;
@@ -126,6 +145,42 @@ fn copy_item(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::R
             "Cannot copy link or special file {}",
             source.display()
         )));
+    }
+    #[cfg(windows)]
+    copy_access(source, target)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn copy_access(source: &Path, target: &Path) -> io::Result<()> {
+    use windows::{Win32::Security::*, core::HSTRING};
+    let source = HSTRING::from(source.canonicalize()?.as_os_str());
+    let target = HSTRING::from(target.as_os_str());
+    let mut needed = 0;
+    unsafe {
+        // Read the self-relative descriptor into an aligned buffer before publishing.
+        let _ = GetFileSecurityW(&source, DACL_SECURITY_INFORMATION.0, None, 0, &mut needed);
+        if needed == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut bytes = vec![0usize; (needed as usize).div_ceil(size_of::<usize>())];
+        let descriptor = PSECURITY_DESCRIPTOR(bytes.as_mut_ptr().cast());
+        GetFileSecurityW(
+            &source,
+            DACL_SECURITY_INFORMATION.0,
+            Some(descriptor),
+            needed,
+            &mut needed,
+        )
+        .ok()?;
+        let mut control = 0;
+        let mut revision = 0;
+        GetSecurityDescriptorControl(descriptor, &mut control, &mut revision)?;
+        let mut flags = DACL_SECURITY_INFORMATION;
+        if control & SE_DACL_PROTECTED.0 != 0 {
+            flags |= PROTECTED_DACL_SECURITY_INFORMATION;
+        }
+        SetFileSecurityW(&target, flags, descriptor).ok()?;
     }
     Ok(())
 }

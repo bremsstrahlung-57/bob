@@ -4,6 +4,16 @@ use bob_jobs::{copy, destination};
 use bob_model::{Sort, matching};
 use std::{fs, path::PathBuf, process::Command};
 
+#[cfg(windows)]
+fn powershell() -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("powershell.exe");
+    // fixed: isolate fixture setup from console interrupts during concurrent tests.
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command.arg("-NoProfile");
+    command
+}
+
 struct Temp(PathBuf);
 
 #[test]
@@ -464,7 +474,7 @@ fn windows_transfer_edges() {
     let junction = root.0.join("junction");
     let dir = root.0.join("real");
     fs::create_dir(&dir).unwrap();
-    assert!(Command::new("powershell.exe").args(["-NoProfile","-Command","New-Item -ItemType Junction -Path junction -Target (Resolve-Path real).Path -ErrorAction Stop | Out-Null"]).current_dir(&root.0).status().unwrap().success());
+    assert!(powershell().args(["-Command","New-Item -ItemType Junction -Path junction -Target (Resolve-Path real).Path -ErrorAction Stop | Out-Null"]).current_dir(&root.0).status().unwrap().success());
     assert!(copy(&junction, &root.0.join("bad")).is_err());
     assert!(dir.exists());
 }
@@ -488,4 +498,37 @@ fn redo_refuses_changed_destination() {
     fs::write(&dest, "different").unwrap();
     assert!(op.redo().is_err());
     assert_eq!(fs::read(dest).unwrap(), b"different");
+}
+
+#[cfg(windows)]
+#[test]
+fn protected_folder_metadata() {
+    let temp = Temp::new("metadata");
+    let src = temp.0.join("source");
+    let dest = temp.0.join("backup");
+    fs::create_dir(&src).unwrap();
+    let ps = |script: &str| {
+        let out = powershell()
+            .args(["-Command", script])
+            .current_dir(&temp.0)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{:?} {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    ps(
+        "$ErrorActionPreference='Stop'; $acl=(Get-Item source).GetAccessControl(); $acl.SetAccessRuleProtection($true,$true); (Get-Item source).SetAccessControl($acl); (Get-Item source).LastWriteTimeUtc=[datetime]'2001-01-01'",
+    );
+    copy(&src, &dest).unwrap();
+    assert_eq!(
+        fs::metadata(&src).unwrap().modified().unwrap(),
+        fs::metadata(&dest).unwrap().modified().unwrap()
+    );
+    ps(
+        "if(!(Get-Item source).GetAccessControl().AreAccessRulesProtected){throw 'source unprotected'}; if(!(Get-Item backup).GetAccessControl().AreAccessRulesProtected){throw 'backup unprotected'}",
+    );
 }
