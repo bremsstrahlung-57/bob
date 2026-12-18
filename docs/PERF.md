@@ -52,7 +52,20 @@ The separate release run of `bob-bench 10k` with capacity reporting measured 330
 
 On 2026-12-18 the Windows machine above ran `cargo test --locked -p bob million_in_window -- --ignored --nocapture` in the unoptimized test profile. A generated backend emitted one million sequential names into a real GPUI window. With cached natural keys the first observed update showed 512 rows at 87.8887 ms. The Down command selected a row at 88.022 ms and the same path remained selected when all rows were available at 1.9428292 s. This single sample measures model state from window setup, excluding physical enumeration and pixel presentation.
 
-### Physical enumeration
+### Physical million-entry window test
+
+[GitHub Actions run 50277992796](https://github.com/bremsstrahlung-57/bob/actions/runs/50277992796) ran commit `813658a` on 2026-12-18. The Windows hosted runner reported an AMD EPYC 9V45 with four logical processors and Rust 1.100.1. Both tests used the unoptimized test profile. Run the manual **Million-entry Windows test** workflow to reproduce. Ordinary desktop checks skip this fixture.
+
+The physical test created 1,000,000 empty files in a new temporary directory. Every hundredth name had a Unicode prefix. Creation took 1,101.7419649 s. A first pass through the Windows backend and streaming model published 256 entries after 223.714 ms and finished enumeration at 1.3011787 s. The GPUI test then reopened that directory with a warm filesystem cache.
+
+| Window test | First observed rows | First update | Down command selected a file | All rows available |
+| --- | ---: | ---: | ---: | ---: |
+| Generated names | 512 | 85.8923 ms | 85.9254 ms | 1.3828334 s |
+| Physical files | 1,024 | 375.8145 ms | 375.837 ms | 1.944414 s |
+
+Each row is one run measured from window setup. Both tests confirmed that the selected path survived the final update. The command ran inside the application. The times exclude keyboard dispatch and pixel presentation and cannot establish p99 latency. The physical test took 1,765.32 s including creation and cleanup. Do not compare these times directly with the release scan on the local Windows machine.
+
+### Physical enumeration on the local Windows machine
 
 On the same machine, a separate release `bob-bench 10k` run warmed the folder with std and checked each sorted result against it, including metadata. The million-file benchmark was cleaning up in the background. Times below follow execution order.
 
