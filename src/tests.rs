@@ -343,3 +343,58 @@ fn check_streaming_window(backend: &'static dyn bob_fs_backend::Backend, temp: T
         });
     assert!(passed.load(Ordering::Acquire));
 }
+
+#[cfg(windows)]
+#[test]
+fn reserved_destinations() {
+    let root = Temp::new("reserved");
+    for name in [
+        "CON.txt", "aux", "com1", "Lpt9.log", "note.", "note ", "x:y", "a?",
+    ] {
+        assert!(destination(&root.0, name).is_err(), "{name}");
+    }
+}
+#[test]
+fn incomplete_directory_is_never_published() {
+    let root = Temp::new("partial");
+    let src = root.0.join("source");
+    fs::create_dir(&src).unwrap();
+    let dest = root.0.join("dest");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("missing", src.join("link")).unwrap();
+    #[cfg(windows)]
+    let _lock = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(src.join("locked"))
+            .unwrap()
+    };
+    assert!(copy(&src, &dest).is_err());
+    assert!(!dest.exists());
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+}
+
+#[test]
+fn interrupted_transfers_leave_no_output() {
+    use std::io::ErrorKind;
+    let root = Temp::new("faults");
+    let source = root.0.join("original");
+    let target = root.0.join("new");
+    let bytes = vec![42u8; 4 * 1024 * 1024];
+    fs::write(&source, &bytes).unwrap();
+    for error in [
+        ErrorKind::StorageFull,
+        ErrorKind::Interrupted,
+        ErrorKind::PermissionDenied,
+    ] {
+        let result = bob_jobs::copy_with(&source, &target, &mut |done, _| {
+            if done > 0 { Err(error.into()) } else { Ok(()) }
+        });
+        assert_eq!(result.unwrap_err().kind(), error);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+}

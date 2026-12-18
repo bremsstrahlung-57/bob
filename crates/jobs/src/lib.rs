@@ -1,42 +1,107 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
 pub fn destination(parent: &Path, name: &str) -> io::Result<PathBuf> {
-    if Path::new(name).file_name() != Some(name.as_ref())
-        || name.is_empty()
-        || cfg!(windows) && name.contains(':')
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|suffix| {
+            !suffix.is_empty() && "123456789¹²³".chars().any(|c| suffix == c.to_string())
+        });
+    if name.is_empty()
+        || Path::new(name).file_name() != Some(name.as_ref())
+        || name.contains('\0')
+        || cfg!(windows)
+            && (device
+                || name.ends_with(['.', ' '])
+                || name.contains([':', '*', '?', '"', '<', '>', '|'])
+                || name.chars().any(|c| c.is_ascii_control()))
     {
-        return Err(io::Error::other("Enter a single file or folder name"));
+        return Err(io::Error::other("Enter a valid single file or folder name"));
     }
     Ok(parent.join(name))
 }
 
 pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
-    if target
-        .parent()
-        .unwrap()
-        .canonicalize()?
-        .starts_with(source.canonicalize()?)
-    {
-        return Err(io::Error::other("Choose a destination outside the source"));
-    }
-    copy_item(source, target)
+    copy_with(source, target, &mut |_, _| Ok(()))
 }
 
-fn copy_item(source: &Path, target: &Path) -> io::Result<()> {
+type Progress<'a> = dyn FnMut(u64, u64) -> io::Result<()> + 'a;
+
+pub fn copy_with(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = target
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing destination folder"))?
+        .canonicalize()?;
+    if parent.starts_with(source.canonicalize()?) {
+        return Err(io::Error::other("Choose a destination outside the source"));
+    }
+    if target.try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let stage = parent.join(format!(
+        ".bob-copy-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&stage)?;
+    let payload = stage.join("payload");
+    // fixed: only publish a complete tree and never overwrite a racing destination.
+    let result = copy_item(source, &payload, progress)
+        .and_then(|_| renamore::rename_exclusive(&payload, target));
+    let cleanup = if result.is_ok() {
+        fs::remove_dir(&stage)
+    } else {
+        fs::remove_dir_all(&stage)
+    };
+    if let Err(error) = cleanup {
+        let status = match result {
+            Ok(()) => "Copy completed".into(),
+            Err(e) => e.to_string(),
+        };
+        return Err(io::Error::other(format!(
+            "{status}. Cleanup failed at {}: {error}",
+            stage.display()
+        )));
+    }
+    result
+}
+
+fn copy_item(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::Result<()> {
     let info = source.symlink_metadata()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if info.file_attributes() & 0x400 != 0 {
+            return Err(io::Error::other(format!(
+                "Cannot copy a reparse point: {}",
+                source.display()
+            )));
+        }
+    }
+    progress(0, info.len())?;
     if info.is_dir() {
         fs::create_dir(target)?;
-        for item in fs::read_dir(source)? {
-            let item = item?;
-            copy_item(&item.path(), &target.join(item.file_name()))?;
+        for child in fs::read_dir(source)? {
+            let child = child?;
+            copy_item(&child.path(), &target.join(child.file_name()), progress)?;
         }
+        fs::set_permissions(target, info.permissions())?;
     } else if info.is_file() {
-        let mut input = fs::File::open(source)?;
-        let mut output = fs::File::create_new(target)?;
-        output.set_permissions(info.permissions())?;
-        io::copy(&mut input, &mut output)?;
+        copy_file(source, target, &info, progress)?;
     } else {
         return Err(io::Error::other(format!(
             "Cannot copy link or special file {}",
@@ -44,4 +109,90 @@ fn copy_item(source: &Path, target: &Path) -> io::Result<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn copy_file(
+    source: &Path,
+    target: &Path,
+    info: &fs::Metadata,
+    progress: &mut Progress<'_>,
+) -> io::Result<()> {
+    use io::{Read, Write};
+    let mut input = fs::File::open(source)?;
+    let mut output = fs::File::create_new(target)?;
+    let mut buffer = vec![0; 256 * 1024];
+    let mut done = 0;
+    loop {
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        output.write_all(&buffer[..n])?;
+        done += n as u64;
+        progress(done, info.len())?;
+    }
+    output.set_modified(info.modified()?)?;
+    output.set_permissions(info.permissions())?;
+    output.sync_all()
+}
+
+#[cfg(windows)]
+fn copy_file(
+    source: &Path,
+    target: &Path,
+    _: &fs::Metadata,
+    progress: &mut Progress<'_>,
+) -> io::Result<()> {
+    use windows::{
+        Win32::{Foundation::HANDLE, Storage::FileSystem::*},
+        core::HSTRING,
+    };
+    struct State<'a, 'b> {
+        callback: &'a mut Progress<'b>,
+        error: Option<io::Error>,
+    }
+    unsafe extern "system" fn report(
+        total: i64,
+        done: i64,
+        _: i64,
+        _: i64,
+        _: u32,
+        _: LPPROGRESS_ROUTINE_CALLBACK_REASON,
+        _: HANDLE,
+        _: HANDLE,
+        data: *const std::ffi::c_void,
+    ) -> COPYPROGRESSROUTINE_PROGRESS {
+        // CopyFileExW invokes the callback synchronously while state is borrowed.
+        let state = unsafe { &mut *data.cast_mut().cast::<State>() };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            (state.callback)(done as u64, total as u64)
+        }))
+        .unwrap_or_else(|_| Err(io::Error::other("Progress callback failed")));
+        match result {
+            Ok(()) => PROGRESS_CONTINUE,
+            Err(e) => {
+                state.error = Some(e);
+                PROGRESS_CANCEL
+            }
+        }
+    }
+    let mut state = State {
+        callback: progress,
+        error: None,
+    };
+    let result = unsafe {
+        CopyFileExW(
+            &HSTRING::from(source.canonicalize()?.as_os_str()),
+            &HSTRING::from(target.as_os_str()),
+            Some(report),
+            Some((&raw mut state).cast()),
+            None,
+            COPY_FILE_FAIL_IF_EXISTS,
+        )
+    };
+    if let Some(error) = state.error {
+        return Err(error);
+    }
+    result.map_err(Into::into)
 }

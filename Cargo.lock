@@ -720,6 +720,10 @@ dependencies = [
 [[package]]
 name = "bob-jobs"
 version = "0.2.0-alpha.1"
+dependencies = [
+ "renamore",
+ "windows 0.61.3",
+]
 
 [[package]]
 name = "bob-model"
