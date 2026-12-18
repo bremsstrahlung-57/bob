@@ -141,10 +141,17 @@ fn run(batch: Batch, events: &Sender<Event>, control: &Receiver<&str>) -> io::Re
             transfer
         }
         .map_err(|e| io::Error::other(format!("{} · {e}", path.display())))?;
+        let verification = if across {
+            op.verify_copy(&path, &mut || checkpoint(control))
+        } else {
+            Ok(())
+        };
         events
             .send_blocking(Event::Completed(History::Transfer(op)))
             .map_err(|_| cancelled())?;
         if across {
+            verification
+                .map_err(|e| io::Error::other(format!("Copy finished. Source retained: {e}")))?;
             checkpoint(control)?;
             if Some(path.symlink_metadata()?.modified()?) != source_stamp {
                 return Err(io::Error::other("Copy finished. Changed source retained."));

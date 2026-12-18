@@ -532,3 +532,24 @@ fn protected_folder_metadata() {
         "if(!(Get-Item source).GetAccessControl().AreAccessRulesProtected){throw 'source unprotected'}; if(!(Get-Item backup).GetAccessControl().AreAccessRulesProtected){throw 'backup unprotected'}",
     );
 }
+
+#[test]
+fn changed_child_blocks_source_recycling() {
+    let temp = Temp::new("verify");
+    let source = temp.0.join("source");
+    let target = temp.0.join("target");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("child"), b"old").unwrap();
+    let op = bob_jobs::transfer(
+        &source,
+        &target,
+        false,
+        bob_jobs::Conflict::Stop,
+        &mut |_, _| Ok(()),
+    )
+    .unwrap();
+    op.verify_copy(&source, &mut || Ok(())).unwrap();
+    fs::write(source.join("child"), b"new").unwrap();
+    assert!(op.verify_copy(&source, &mut || Ok(())).is_err());
+    assert_eq!(fs::read(target.join("child")).unwrap(), b"old");
+}

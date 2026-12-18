@@ -35,7 +35,63 @@ fn rollback(original: io::Error, from: &Path, to: &Path) -> io::Error {
         )),
     }
 }
+fn verify_tree(
+    source: &Path,
+    target: &Path,
+    check: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    use io::Read;
+    check()?;
+    let a = source.symlink_metadata()?;
+    let b = target.symlink_metadata()?;
+    let changed = || io::Error::other("Source and destination differ");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if (a.file_attributes() | b.file_attributes()) & 0x400 != 0 {
+            return Err(changed());
+        }
+    }
+    if a.is_dir() && b.is_dir() {
+        for entry in source.read_dir()? {
+            let entry = entry?;
+            verify_tree(&entry.path(), &target.join(entry.file_name()), check)?;
+        }
+        return Ok(());
+    }
+    if !a.is_file() || !b.is_file() || a.len() != b.len() {
+        return Err(changed());
+    }
+    let mut left = fs::File::open(source)?;
+    let mut right = fs::File::open(target)?;
+    let mut first = vec![0; 256 * 1024];
+    let mut second = vec![0; first.len()];
+    loop {
+        check()?;
+        let n = left.read(&mut first)?;
+        if n == 0 {
+            return if right.read(&mut second)? == 0 {
+                Ok(())
+            } else {
+                Err(changed())
+            };
+        }
+        right.read_exact(&mut second[..n])?;
+        if first[..n] != second[..n] {
+            return Err(changed());
+        }
+    }
+}
 impl Operation {
+    pub fn verify_copy(
+        &self,
+        source: &Path,
+        check: &mut dyn FnMut() -> io::Result<()>,
+    ) -> io::Result<()> {
+        // fixed: editing a child can leave its parent folder timestamp unchanged.
+        verify_tree(source, &self.target, check)
+    }
+
     pub fn undo(&mut self) -> io::Result<()> {
         self.change(true)
     }
