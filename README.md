@@ -4,7 +4,7 @@ See the [changelog](CHANGELOG.md) for version history and known limitations.
 
 ## Downloads
 
-Choose a version on [GitHub Releases](https://github.com/bremsstrahlung-57/bob/releases). Preview versions are marked as pre-releases. Each download contains only the file manager.
+Download [Bob v0.2.0-alpha.2](https://github.com/bremsstrahlung-57/bob/releases/tag/v0.2.0-alpha.2) or choose another version on [GitHub Releases](https://github.com/bremsstrahlung-57/bob/releases). Preview versions are marked as pre-releases. Each download contains only the file manager.
 
 | Platform | Download | How to start |
 | --- | --- | --- |

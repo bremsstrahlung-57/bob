@@ -2,14 +2,28 @@
 
 ## Unreleased
 
+## [0.2.0-alpha.2] — 2026-12-18
+
+This preview adds a transfer queue and session undo. Try it with disposable files first. Keep backups of important data.
+
+### File operations
+
 - Exchange file selections and cut or copy intent with Explorer on Windows.
 - Queue paste and recycle operations. Pause, resume or cancel copies, see transfer progress and resolve conflicts individually or for a batch.
 - Stage copies before publishing and retain replaced items for session undo and redo. Verify ordinary file contents before recycling cross-volume sources.
 - Preserve Windows access permissions and folder timestamps on copy. Include long-path support in Windows release packaging.
 
+### Browsing and downloads
+
 - Sort numbers in filenames by value, including across streamed batches. For equal values, shorter digit runs come first. Folders still appear first.
 
 - Version tags now build and publish Windows and Linux x64 executables and macOS apps for Apple Silicon and Intel. Each GitHub Release includes SHA-256 checksums and notes from this changelog.
+
+### Known limits
+
+- Undo works one item at a time until Bob closes. Cross-volume moves have separate copy and recycle steps. On macOS, restore deleted items in Finder.
+- Recovery folders can retain replaced files and undone copies. Bob does not replay the journal after a crash. Read the [recovery guide](docs/adr/0006-jobs.md) before removing recovery files.
+- Copies stop at symbolic links and Windows junctions. Live Explorer clipboard exchanges, native trash restore and moves between physical volumes still need end-to-end testing.
 
 ## [0.2.0-alpha.1] — 2026-12-13
 
