@@ -440,3 +440,52 @@ fn failed_replace_restores_original() {
     assert_eq!(fs::read(&dest).unwrap(), b"keep");
     assert_eq!(fs::read(&src).unwrap(), b"new");
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_transfer_edges() {
+    let root = Temp::new("edges");
+    let source = root.0.join("data");
+    fs::write(&source, "main").unwrap();
+    fs::write(root.0.join("data:notes"), "extra").unwrap();
+    let other = root.0.join("OTHER");
+    fs::write(&other, "keep").unwrap();
+    assert!(copy(&source, &root.0.join("other")).is_err());
+    assert_eq!(fs::read(&other).unwrap(), b"keep");
+    let deep = (0..32).fold(root.0.clone(), |p, i| p.join(format!("directory-{i}")));
+    fs::create_dir_all(&deep).unwrap();
+    let dest = deep.join("backup");
+    copy(&source, &dest).unwrap();
+    assert_eq!(fs::read(deep.join("backup:notes")).unwrap(), b"extra");
+    assert_eq!(
+        fs::metadata(&source).unwrap().modified().unwrap(),
+        fs::metadata(&dest).unwrap().modified().unwrap()
+    );
+    let junction = root.0.join("junction");
+    let dir = root.0.join("real");
+    fs::create_dir(&dir).unwrap();
+    assert!(Command::new("powershell.exe").args(["-NoProfile","-Command","New-Item -ItemType Junction -Path junction -Target (Resolve-Path real).Path -ErrorAction Stop | Out-Null"]).current_dir(&root.0).status().unwrap().success());
+    assert!(copy(&junction, &root.0.join("bad")).is_err());
+    assert!(dir.exists());
+}
+
+#[test]
+fn redo_refuses_changed_destination() {
+    let root = Temp::new("redo");
+    let src = root.0.join("source");
+    let dest = root.0.join("dest");
+    fs::write(&src, "new").unwrap();
+    fs::write(&dest, "old").unwrap();
+    let mut op = bob_jobs::transfer(
+        &src,
+        &dest,
+        false,
+        bob_jobs::Conflict::Replace,
+        &mut |_, _| Ok(()),
+    )
+    .unwrap();
+    op.undo().unwrap();
+    fs::write(&dest, "different").unwrap();
+    assert!(op.redo().is_err());
+    assert_eq!(fs::read(dest).unwrap(), b"different");
+}

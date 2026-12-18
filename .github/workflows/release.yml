@@ -73,6 +73,9 @@ jobs:
         run: xcrun -find metal || xcodebuild -downloadComponent MetalToolchain
       - name: Build the file manager
         run: cargo build --release --locked -p bob --bin bob
+      - name: Enable long Windows paths
+        if: runner.os == 'Windows'
+        run: ./tools/windows-manifest.ps1 -Executable target/release/bob.exe
       - name: Package Bob
         shell: bash
         run: |

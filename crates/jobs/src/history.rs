@@ -1,5 +1,4 @@
 use super::*;
-use renamore::rename_exclusive as rename;
 use std::{io::Write, time::SystemTime};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -13,6 +12,7 @@ pub struct Operation {
     target: PathBuf,
     back: PathBuf,
     replaced: Option<PathBuf>,
+    previous_stamp: Option<(u64, SystemTime)>,
     log: PathBuf,
     stamp: (u64, SystemTime),
     undone: bool,
@@ -53,6 +53,12 @@ impl Operation {
         };
         if stamp(from)? != self.stamp {
             return Err(io::Error::other("Item changed since transfer"));
+        }
+        if let Some(old) = &self.replaced {
+            let previous = if undo { old } else { &self.target };
+            if Some(stamp(previous)?) != self.previous_stamp {
+                return Err(io::Error::other("Previous destination has changed"));
+            }
         }
         record(&self.log, if undo { "undo" } else { "redo" })?;
         if !undo && let Some(old) = &self.replaced {
@@ -138,6 +144,7 @@ pub fn transfer(
         folder.join("copy")
     };
     let replaced = replace.then(|| folder.join("previous"));
+    let previous_stamp = if replace { Some(stamp(&dest)?) } else { None };
     record(
         &log,
         &format!("transfer cut={cut} from={source:?} to={dest:?} previous={replaced:?}"),
@@ -147,6 +154,12 @@ pub fn transfer(
         copy_with(source, &staged, progress)?;
     }
     if let Some(old) = &replaced {
+        if Some(stamp(&dest)?) != previous_stamp {
+            return Err(io::Error::other(format!(
+                "Destination changed. Inspect {}",
+                folder.display()
+            )));
+        }
         rename(&dest, old)?;
     }
     if let Err(error) = rename(if cut { source } else { &staged }, &dest) {
@@ -166,6 +179,7 @@ pub fn transfer(
         target: dest,
         back,
         replaced,
+        previous_stamp,
         log,
         stamp,
         undone: false,

@@ -349,9 +349,9 @@ impl Browser {
                     match mode {
                         Mode::Folder => fs::create_dir(path),
                         Mode::File => fs::File::create_new(path).map(drop),
-                        _ => renamore::rename_exclusive(
-                            source.ok_or_else(|| io::Error::other("Select an item"))?,
-                            path,
+                        _ => bob_jobs::rename(
+                            &source.ok_or_else(|| io::Error::other("Select an item"))?,
+                            &path,
                         ),
                     }
                 },

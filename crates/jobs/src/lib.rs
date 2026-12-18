@@ -44,6 +44,22 @@ pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
 
 type Progress<'a> = dyn FnMut(u64, u64) -> io::Result<()> + 'a;
 
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        // fixed: MoveFileExW needs extended paths. Resolve only parents so links stay links.
+        let extended = |path: &Path| -> io::Result<PathBuf> {
+            let name = path
+                .file_name()
+                .ok_or_else(|| io::Error::other("Missing file name"))?;
+            Ok(path.parent().unwrap().canonicalize()?.join(name))
+        };
+        renamore::rename_exclusive(extended(from)?, extended(to)?)
+    }
+    #[cfg(not(windows))]
+    renamore::rename_exclusive(from, to)
+}
+
 pub fn copy_with(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let parent = target
@@ -64,8 +80,7 @@ pub fn copy_with(source: &Path, target: &Path, progress: &mut Progress<'_>) -> i
     fs::create_dir(&stage)?;
     let payload = stage.join("payload");
     // fixed: only publish a complete tree and never overwrite a racing destination.
-    let result = copy_item(source, &payload, progress)
-        .and_then(|_| renamore::rename_exclusive(&payload, target));
+    let result = copy_item(source, &payload, progress).and_then(|_| rename(&payload, target));
     let cleanup = if result.is_ok() {
         fs::remove_dir(&stage)
     } else {
