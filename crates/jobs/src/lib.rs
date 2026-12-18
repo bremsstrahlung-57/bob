@@ -1,5 +1,7 @@
 mod history;
+mod recycle;
 pub use history::{Conflict, Operation, transfer};
+pub use recycle::{Recycled, recycle};
 use std::{
     fs, io,
     path::{Path, PathBuf},

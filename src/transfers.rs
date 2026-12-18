@@ -9,23 +9,27 @@ use std::{
 struct Batch {
     paths: Vec<PathBuf>,
     cut: bool,
-    folder: PathBuf,
+    folder: Option<PathBuf>,
 }
 #[derive(Default)]
 pub(super) struct Transfers {
     waiting: VecDeque<Batch>,
     control: Option<Sender<&'static str>>,
-    undo: Vec<Operation>,
-    redo: Vec<Operation>,
+    undo: Vec<History>,
+    redo: Vec<History>,
     pub conflict: bool,
     pub paused: bool,
     pub all: bool,
     pub progress: String,
 }
+enum History {
+    Transfer(Operation),
+    Trash(bob_jobs::Recycled),
+}
 enum Event {
     Progress(String),
     Conflict(String),
-    Completed(Operation),
+    Completed(History),
     End(io::Result<usize>),
 }
 
@@ -52,10 +56,17 @@ fn run(batch: Batch, events: &Sender<Event>, control: &Receiver<&str>) -> io::Re
     let n = batch.paths.len();
     for (i, path) in batch.paths.into_iter().enumerate() {
         checkpoint(control)?;
+        let Some(folder) = &batch.folder else {
+            let op = bob_jobs::recycle(&path)?;
+            events
+                .send_blocking(Event::Completed(History::Trash(op)))
+                .map_err(|_| cancelled())?;
+            continue;
+        };
         let name = path
             .file_name()
             .ok_or_else(|| io::Error::other("Cannot paste a volume"))?;
-        let dest = batch.folder.join(name);
+        let dest = folder.join(name);
         let mut action = Conflict::Stop;
         if dest.try_exists()? {
             let choice = if let Some(p) = policy {
@@ -90,7 +101,7 @@ fn run(batch: Batch, events: &Sender<Event>, control: &Receiver<&str>) -> io::Re
         }
         let mut start = Instant::now();
         let mut last = None;
-        let op = bob_jobs::transfer(&path, &dest, batch.cut, action, &mut |done, total| {
+        let mut progress = |done: u64, total: u64| {
             checkpoint(control)?;
             if done == 0 {
                 start = Instant::now();
@@ -113,16 +124,51 @@ fn run(batch: Batch, events: &Sender<Event>, control: &Receiver<&str>) -> io::Re
                 )));
             }
             Ok(())
-        })
+        };
+        let source_stamp = if batch.cut {
+            Some(path.symlink_metadata()?.modified()?)
+        } else {
+            None
+        };
+        let transfer = bob_jobs::transfer(&path, &dest, batch.cut, action, &mut progress);
+        let across = batch.cut
+            && transfer
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::CrossesDevices);
+        let op = if across {
+            bob_jobs::transfer(&path, &dest, false, action, &mut progress)
+        } else {
+            transfer
+        }
         .map_err(|e| io::Error::other(format!("{} · {e}", path.display())))?;
         events
-            .send_blocking(Event::Completed(op))
+            .send_blocking(Event::Completed(History::Transfer(op)))
             .map_err(|_| cancelled())?;
+        if across {
+            checkpoint(control)?;
+            if Some(path.symlink_metadata()?.modified()?) != source_stamp {
+                return Err(io::Error::other("Copy finished. Changed source retained."));
+            }
+            let recycled = bob_jobs::recycle(&path).map_err(|e| {
+                io::Error::other(format!("Copy finished. Check source and Trash: {e}"))
+            })?;
+            events
+                .send_blocking(Event::Completed(History::Trash(recycled)))
+                .map_err(|_| cancelled())?;
+        }
     }
     Ok(skipped)
 }
 
 impl Browser {
+    pub(super) fn queue_trash(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.transfers.waiting.push_back(Batch {
+            paths,
+            cut: false,
+            folder: None,
+        });
+        self.next_transfer(cx);
+    }
     pub(super) fn paste(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         #[cfg(not(windows))]
         let selection = self.clipboard.clone().unwrap();
@@ -145,9 +191,11 @@ impl Browser {
             _ = view.update(cx, |this, cx| {
                 match result {
                     Ok((paths, cut)) if !paths.is_empty() => {
-                        this.transfers
-                            .waiting
-                            .push_back(Batch { paths, cut, folder });
+                        this.transfers.waiting.push_back(Batch {
+                            paths,
+                            cut,
+                            folder: Some(folder),
+                        });
                         this.next_transfer(cx);
                     }
                     _ => this.message = "No readable file list on clipboard".into(),
@@ -230,7 +278,22 @@ impl Browser {
         let Some(mut op) = stack.pop() else { return };
         self.busy = true;
         let work = cx.background_executor().spawn(async move {
-            let result = if undo { op.undo() } else { op.redo() };
+            let result = match &mut op {
+                History::Transfer(x) => {
+                    if undo {
+                        x.undo()
+                    } else {
+                        x.redo()
+                    }
+                }
+                History::Trash(x) => {
+                    if undo {
+                        x.undo()
+                    } else {
+                        x.redo()
+                    }
+                }
+            };
             (op, result)
         });
         cx.spawn(async move |view, cx| {
@@ -337,7 +400,7 @@ mod tests {
 
         let batch = Batch {
             paths: paths.to_vec(),
-            folder: folder.clone(),
+            folder: Some(folder.clone()),
             cut: false,
         };
         let worker = std::thread::spawn(move || run(batch, &tx, &control));

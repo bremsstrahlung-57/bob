@@ -17,11 +17,11 @@ pub struct Operation {
     stamp: (u64, SystemTime),
     undone: bool,
 }
-fn stamp(path: &Path) -> io::Result<(u64, SystemTime)> {
+pub(super) fn stamp(path: &Path) -> io::Result<(u64, SystemTime)> {
     let m = path.symlink_metadata()?;
     Ok((m.len(), m.modified()?))
 }
-fn record(path: &Path, message: &str) -> io::Result<()> {
+pub(super) fn record(path: &Path, message: &str) -> io::Result<()> {
     let mut file = fs::OpenOptions::new().append(true).open(path)?;
     writeln!(file, "{message}")?;
     file.sync_all()
@@ -155,10 +155,10 @@ pub fn transfer(
         } else {
             error
         };
-        return Err(io::Error::other(format!(
-            "{error}. Inspect {}",
-            folder.display()
-        )));
+        return Err(io::Error::new(
+            error.kind(),
+            format!("{error}. Inspect {}", folder.display()),
+        ));
     }
     let stamp = stamp(&dest)?;
     record(&log, "complete")?;

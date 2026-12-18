@@ -360,10 +360,7 @@ impl Browser {
             Mode::Trash => {
                 let paths = self.paths();
                 if !paths.is_empty() {
-                    self.run(
-                        move || trash::delete_all(paths).map_err(io::Error::other),
-                        cx,
-                    )
+                    self.queue_trash(paths, cx)
                 }
             }
             _ => {}

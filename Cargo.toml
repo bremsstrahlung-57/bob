@@ -20,7 +20,6 @@ bob-fs-backend = { path = "crates/fs-backend" }
 gpui = "0.2.2"
 gpui-component = "0.5"
 gpui-component-assets = "0.5"
-trash = "5"
 open = "5"
 renamore = "0.3"
 
