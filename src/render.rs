@@ -8,6 +8,7 @@ impl Browser {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let active = match key {
+            "apply-all" => self.transfers.all,
             "hidden" => self.hidden,
             "git" => self.changed,
             "find" => !self.query.is_empty(),
@@ -531,7 +532,9 @@ impl Render for Browser {
         } else {
             "No matching items"
         };
-        let info = if self.busy {
+        let info = if self.transfers.active() {
+            self.transfers.status()
+        } else if self.busy {
             "Working…".into()
         } else if !self.message.is_empty() {
             self.message.clone()
@@ -554,6 +557,7 @@ impl Render for Browser {
         if self.repo.deleted > 0 {
             branch.push_str(&format!(" · {} deleted", self.repo.deleted))
         }
+        let button = |key, label, icon| self.button(key, label, icon, cx);
         let footer = row()
             .h(px(33.))
             .flex_shrink_0()
@@ -586,6 +590,32 @@ impl Render for Browser {
             .text_size(px(14.))
             .flex_col()
             .child(nav)
+            .when(self.transfers.active(), |b| {
+                b.child(
+                    row()
+                        .px_3()
+                        .gap_1()
+                        .bg(rgb(HOVER))
+                        .when(self.transfers.conflict, |b| {
+                            b.child(button("skip", "Skip", None))
+                                .child(button("both", "Keep both", None))
+                                .child(button("replace", "Replace", None))
+                                .child(button("apply-all", "Apply to all", None))
+                        })
+                        .when(!self.transfers.conflict, |b| {
+                            b.child(button(
+                                "pause-job",
+                                if self.transfers.paused {
+                                    "Resume"
+                                } else {
+                                    "Pause"
+                                },
+                                None,
+                            ))
+                        })
+                        .child(button("cancel-job", "Cancel", None)),
+                )
+            })
             .child(
                 row()
                     .flex_1()

@@ -2,6 +2,7 @@
 mod apps;
 mod feed;
 mod menu;
+mod transfers;
 #[cfg(windows)]
 use bob_shell_integration as shell;
 mod views;
@@ -49,6 +50,7 @@ struct Browser {
     generation: u64,
     loading: bool,
     busy: bool,
+    transfers: transfers::Transfers,
     layout: Layout,
     columns: usize,
     picker: bool,
@@ -161,6 +163,7 @@ impl Browser {
             generation: 0,
             loading: false,
             busy: false,
+            transfers: Default::default(),
             layout: Layout::Details,
             columns: 1,
             picker: false,
@@ -256,6 +259,7 @@ impl Browser {
                     Err(e) => e.to_string(),
                 };
                 this.reload(cx);
+                this.next_transfer(cx);
             })
             .ok();
         })
@@ -369,10 +373,14 @@ impl Browser {
     }
 
     fn can_paste(&self) -> bool {
-        !self.busy && !self.writing_clipboard && (cfg!(windows) || self.clipboard.is_some())
+        !self.writing_clipboard && (cfg!(windows) || self.clipboard.is_some())
     }
 
     fn command(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.transfers.command(key) {
+            cx.notify();
+            return;
+        }
         if self.picker {
             self.picker = false;
             cx.notify();
@@ -561,40 +569,10 @@ impl Browser {
                 } else {
                     self.folder.clone()
                 };
-                #[cfg(not(windows))]
-                let selection = self.clipboard.clone().unwrap();
-                self.run(
-                    move || {
-                        #[cfg(windows)]
-                        let selection = shell::clipboard::read().map_err(io::Error::other)?;
-                        let (paths, cut) = selection;
-                        if paths.is_empty() {
-                            return Err(io::Error::other("No files on clipboard"));
-                        }
-                        for path in paths {
-                            let dest =
-                                folder
-                                    .join(path.file_name().ok_or_else(|| {
-                                        io::Error::other("Cannot paste a volume")
-                                    })?);
-                            let result = if cut {
-                                renamore::rename_exclusive(&path, &dest)
-                            } else {
-                                bob_jobs::copy(&path, &dest)
-                            };
-                            result.map_err(|e| {
-                                io::Error::other(format!("Stopped at {} · {e}", path.display()))
-                            })?;
-                        }
-                        Ok(())
-                    },
-                    cx,
-                );
-                #[cfg(not(windows))]
-                if self.clipboard.as_ref().is_some_and(|(_, cut)| *cut) {
-                    self.clipboard = None;
-                }
+                self.paste(folder, cx);
             }
+            "undo" => self.history(true, cx),
+            "redo" => self.history(false, cx),
             _ => {}
         }
         cx.notify();
@@ -616,6 +594,9 @@ impl Browser {
                 "c" => "copy",
                 "x" => "cut",
                 "v" => "paste",
+                "z" if k.modifiers.shift => "redo",
+                "z" => "undo",
+                "y" => "redo",
                 "h" => "hidden",
                 "n" if k.modifiers.shift => "folder",
                 "n" => "file",
