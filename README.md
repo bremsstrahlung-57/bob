@@ -31,7 +31,7 @@ Double-click a folder to enter it or a file to open it with the system default a
 
 Right-click a file, folder or selection for actions and properties. Right-click empty space to create items, paste or change the view. Use **Sort by** or click a column heading to sort by name, Git status, type, modification time or size. Click again to reverse the order. Folders stay first. Narrow windows keep Modified in the menu.
 
-**Open with** lists detected applications for the selected file or folder. On Windows, **Windows menu…** opens the Explorer menu, including available shell extensions. Actions in that menu use Windows' clipboard and file handling. Bob's own Cut, Copy and Paste use a separate selection.
+**Open with** lists detected applications for the selected file or folder. On Windows, **Windows menu…** opens the Explorer menu, including available shell extensions. Bob shares file lists and cut or copy intent with Explorer through the Windows clipboard. Other platforms use a selection inside Bob.
 
 Hold Ctrl and scroll up for larger icons or down for more detail. The bottom-right view button and **View** menu offer Details, List, Columns, and medium, large or extra-large icons. The icon views show previews for common image files.
 
@@ -53,7 +53,8 @@ Large folders appear in batches. You can select entries before the scan finishes
 | Select several items | Shift+click for a range, Ctrl+click to toggle, Ctrl+A for all visible items |
 | New file or folder | Ctrl+N or Ctrl+Shift+N |
 | Rename in place | F2, then Enter to save or Esc to cancel |
-| Copy, cut or paste within Bob | Ctrl+C, Ctrl+X, Ctrl+V |
+| Copy, cut or paste | Ctrl+C, Ctrl+X, Ctrl+V |
+| Undo or redo a completed transfer item | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Move to Trash after confirmation | Delete |
 
 On macOS you can also use Command in place of Ctrl.
@@ -64,7 +65,11 @@ The footer shows the branch and deletion count. **Changes** filters the current 
 
 ## File operations
 
-Existing destinations are never replaced. Cut and paste works within one filesystem. Copy handles regular files and folders, skips no errors and stops on symbolic links or special files. If a batch fails, earlier operations and incomplete copies may remain. Check the destination before retrying.
+Paste and Delete enter a queue in the current window. Pause, resume or cancel the running copy. Progress includes the current file's speed and estimated time left. Choose Replace, Skip or Keep both when a name exists. Apply to all repeats the choice for that batch. Replacing a folder replaces its entire contents.
+
+Bob copies into a temporary folder before publishing the result. Copies stop at symbolic links, Windows reparse points and special files. A cross-volume move copies first, checks ordinary file contents, then sends the source to Trash. On failure, check both locations and Trash before retrying. Earlier completed items remain in place.
+
+Undo and redo work per completed item in the current session. For a cross-volume move, undo the recycling first and the copy next. On macOS restore deleted items from Trash. Enable Hidden to inspect recovery files. Keep `.bob-history-*` folders and `.bob-trash-*.log` files while you need history. Replaced items and undone copies can take up disk space. Bob does not automatically recover interrupted operations after restart. See [recovery notes](docs/adr/0006-jobs.md).
 
 ## Checks
 

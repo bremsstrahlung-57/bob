@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Exchange file selections and cut or copy intent with Explorer on Windows.
+- Queue paste and recycle operations. Pause, resume or cancel copies, see transfer progress and resolve conflicts individually or for a batch.
+- Stage copies before publishing and retain replaced items for session undo and redo. Verify ordinary file contents before recycling cross-volume sources.
+- Preserve Windows access permissions and folder timestamps on copy. Include long-path support in Windows release packaging.
+
 - Sort numbers in filenames by value, including across streamed batches. For equal values, shorter digit runs come first. Folders still appear first.
 
 - Version tags now build and publish Windows and Linux x64 executables and macOS apps for Apple Silicon and Intel. Each GitHub Release includes SHA-256 checksums and notes from this changelog.

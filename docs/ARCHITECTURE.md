@@ -17,15 +17,19 @@ Keep the bob executable as the UI package. Extract existing code into workspace 
 | model | Ordering and filtering, later column storage, interned names, natural keys and incremental grouping |
 | watch | Native events, rename pairing, coalescing and recovery on overflow |
 | jobs | Transfer, conflicts, progress, recovery, undo and redo |
-| shell-integration | Native menus, icons, clipboard and recycling |
+| shell-integration | Native menus, icons, and clipboard |
 | ui | Input, layout, selection, immutable view data and presentation |
 | index, vfs, preview, commands, session | Future search, virtual namespaces, inspection, actions and persistent state |
 
-## Planned changes after baseline
+## Engine and jobs
 
 M1 moves ownership to engine threads. Subscribe before scanning. Send bounded batches tagged with folder generation, reconcile changes during enumeration and rescan on loss. Publish immutable snapshots with stable identifiers. Discard stale results and retire large buffers off the window thread. Wake on messages or OS events only. Compare equivalent metadata work before choosing platform APIs. Linux getdents/statx cannot serve as a macOS implementation.
 
-M2 must test failure boundaries before replacing file operations. Record intent durably, stage beside the destination, verify data and metadata, publish exclusively, then record completion. Preserve replaced content for undo. Recheck identity before removing a source or undoing a change. On ambiguous recovery keep both copies and report paths. Serialize conflicting devices and keep unrelated jobs responsive. Never silently fall back from recycling to permanent deletion.
+Each browser window owns a queue and session history. A worker runs a batch and sends progress, conflicts, history entries and completion through a bounded channel. The worker sleeps while paused or waiting for a conflict decision. The jobs crate owns filesystem changes and recycling without GPUI types. Windows shell integration exchanges CF_HDROP paths and Preferred DropEffect. See [transfer decisions and recovery](adr/0006-jobs.md).
+
+## Proposed M3 after M2 verification
+
+Start with tabs and reopen closed tab. Give each tab independent navigation, selection and watch state. Keep jobs alive when a tab closes. Test closing a tab during a scan, a conflict and a paused copy. Next add cancellable recursive search with flattened results and a spacebar inspector that reads only the selected file on a worker. Measure input latency during search on the existing fixtures before adding a global index.
 
 ## Toolkit review
 
