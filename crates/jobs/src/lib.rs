@@ -1,3 +1,5 @@
+mod history;
+pub use history::{Conflict, Operation, transfer};
 use std::{
     fs, io,
     path::{Path, PathBuf},

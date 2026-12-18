@@ -398,3 +398,45 @@ fn interrupted_transfers_leave_no_output() {
         assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
     }
 }
+
+#[test]
+fn replace_round_trip_and_collision() {
+    use bob_jobs::{Conflict, transfer};
+    let root = Temp::new("history");
+    let src = root.0.join("source");
+    let dest = root.0.join("dest");
+    fs::write(&src, "new").unwrap();
+    fs::write(&dest, "old").unwrap();
+    let mut op = transfer(&src, &dest, false, Conflict::Replace, &mut |_, _| Ok(())).unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), b"new");
+    op.undo().unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), b"old");
+    op.redo().unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), b"new");
+    let moved = root.0.join("moved");
+    let mut mv = transfer(&src, &moved, true, Conflict::Stop, &mut |_, _| Ok(())).unwrap();
+    fs::write(&src, "other").unwrap();
+    assert!(mv.undo().is_err());
+    assert_eq!(fs::read(&src).unwrap(), b"other");
+    assert_eq!(fs::read(&moved).unwrap(), b"new");
+}
+#[test]
+fn failed_replace_restores_original() {
+    let root = Temp::new("rollback");
+    let src = root.0.join("a");
+    let dest = root.0.join("b");
+    fs::write(&src, "new").unwrap();
+    fs::write(&dest, "keep").unwrap();
+    assert!(
+        bob_jobs::transfer(
+            &src,
+            &dest,
+            false,
+            bob_jobs::Conflict::Replace,
+            &mut |_, _| Err(std::io::ErrorKind::Interrupted.into())
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(&dest).unwrap(), b"keep");
+    assert_eq!(fs::read(&src).unwrap(), b"new");
+}
