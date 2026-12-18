@@ -1,0 +1,26 @@
+name: Million-entry Windows test
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  physical:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record runner hardware
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors
+          Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory
+          Get-Volume -DriveLetter ([IO.Path]::GetTempPath()[0]) | Select-Object FileSystem,SizeRemaining
+          rustc -V
+      - name: Verify the window with generated rows
+        id: synthetic
+        run: cargo test --locked -p bob --bin bob -- tests::million_in_window --exact --ignored --nocapture
+      - name: Check interaction during physical enumeration
+        if: ${{ !cancelled() && steps.synthetic.outcome != 'skipped' }}
+        run: cargo test --locked -p bob --bin bob -- tests::million_on_disk --exact --ignored --nocapture

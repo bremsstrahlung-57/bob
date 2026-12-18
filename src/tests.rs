@@ -222,15 +222,6 @@ fn wheel_in_window() {
 #[test]
 #[ignore = "opens a GPUI window and streams a million generated entries"]
 fn million_in_window() {
-    use crate::Browser;
-    use gpui::{AppContext, Application};
-    use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-        time::{Duration, Instant},
-    };
     struct Generated;
     impl bob_fs_backend::Backend for Generated {
         fn visit(
@@ -255,7 +246,60 @@ fn million_in_window() {
             Ok(())
         }
     }
-    let temp = Temp::new("million");
+    check_streaming_window(&Generated, Temp::new("million"));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "creates one million temporary files and opens a GPUI window"]
+fn million_on_disk() {
+    let temp = Temp::new("million-disk");
+    let start = std::time::Instant::now();
+    for i in 0..1_000_000 {
+        let prefix = if i % 100 == 0 {
+            "東京-🦀-café"
+        } else {
+            "item"
+        };
+        fs::File::create_new(temp.0.join(format!("{prefix}-{i:06}.txt"))).unwrap();
+        if (i + 1) % 100_000 == 0 {
+            eprintln!("created={} elapsed={:?}", i + 1, start.elapsed());
+        }
+    }
+    let backend = bob_fs_backend::default_backend();
+    let start = std::time::Instant::now();
+    let mut count = 0;
+    bob_model::stream(
+        backend,
+        &temp.0,
+        |rows, done| {
+            if count == 0 {
+                eprintln!("first_batch={} elapsed={:?}", rows.len(), start.elapsed());
+            }
+            count = rows.len();
+            if done {
+                eprintln!("enumerated={count} elapsed={:?}", start.elapsed());
+            }
+            true
+        },
+        || false,
+    )
+    .unwrap();
+    assert_eq!(count, 1_000_000);
+    check_streaming_window(backend, temp);
+}
+
+#[cfg(windows)]
+fn check_streaming_window(backend: &'static dyn bob_fs_backend::Backend, temp: Temp) {
+    use crate::Browser;
+    use gpui::{AppContext, Application};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::{Duration, Instant},
+    };
     let path = temp.0.clone();
     let passed = Arc::new(AtomicBool::new(false));
     let result = passed.clone();
@@ -265,7 +309,7 @@ fn million_in_window() {
             gpui_component::init(cx);
             cx.open_window(Default::default(), move |w, cx| {
                 let start = Instant::now();
-                let view = cx.new(|cx| Browser::new(w, cx, path.clone(), path, &Generated));
+                let view = cx.new(|cx| Browser::new(w, cx, path.clone(), path, backend));
                 let mut selected = None;
                 w.observe(&view, cx, move |view, w, cx| {
                     let browser = view.read(cx);
