@@ -45,7 +45,7 @@ impl Browser {
     }
 
     fn item(&self, i: usize, wide: bool, cx: &Context<Self>) -> Stateful<Div> {
-        let r = &self.rows[self.visible[i]];
+        let r = &self.rows.entry(self.visible[i]);
         let status = self.repo.changes.get(&r.name).cloned().unwrap_or_default();
         let muted = if r.hidden { 0x928c84 } else { DIM };
         let color = match status.as_str() {
@@ -424,7 +424,7 @@ impl Render for Browser {
                 }
                 Mode::Trash => format!(
                     "Move “{}” to Trash?",
-                    self.current().map(|r| r.name.as_str()).unwrap_or("")
+                    self.current().map(|r| r.name).unwrap_or_default()
                 ),
                 Mode::File => "New file".into(),
                 Mode::Folder => "New folder".into(),

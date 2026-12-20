@@ -6,10 +6,16 @@ pub use stream::{Rows, stream};
 #[derive(Default)]
 struct NameKeys {
     bytes: Vec<u8>,
-    ends: Vec<usize>,
+    ends: Vec<u32>,
 }
 
 impl NameKeys {
+    fn count(&mut self, n: usize) {
+        self.bytes.push(n.min(255) as u8);
+        if n >= 255 {
+            self.bytes.extend_from_slice(&(n as u32).to_be_bytes());
+        }
+    }
     fn push(&mut self, name: &str) {
         let mut rest = name.as_bytes();
         while let Some((&byte, tail)) = rest.split_first() {
@@ -23,18 +29,17 @@ impl NameKeys {
             let digits = &rest[..len];
             let zeros = digits.iter().take_while(|&&c| c == b'0').count();
             self.bytes.push(b'0');
-            self.bytes
-                .extend_from_slice(&((len - zeros) as u32).to_be_bytes());
+            self.count(len - zeros);
             self.bytes.extend_from_slice(&digits[zeros..]);
-            self.bytes.extend_from_slice(&(zeros as u32).to_be_bytes());
+            self.count(zeros);
             rest = &rest[len..];
         }
-        self.ends.push(self.bytes.len());
+        self.ends.push(self.bytes.len().try_into().unwrap());
     }
 
     fn get(&self, index: usize) -> &[u8] {
         let start = if index == 0 { 0 } else { self.ends[index - 1] };
-        &self.bytes[start..self.ends[index]]
+        &self.bytes[start as usize..self.ends[index] as usize]
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]

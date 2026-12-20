@@ -1,6 +1,6 @@
 # Prototype demand-driven redraw before replacing GPUI
 
-Proposed. The empty GPUI window consumed CPU with no Bob model or worker active. See [the controlled comparison](../PERF.md). GPUI 0.2.2 on Windows starts a VSyncProvider thread in WindowsPlatform::begin_vsync_thread. Each pass waits for the compositor and invalidates every window. Removing application timers alone cannot stop this loop.
+Source finding, awaiting attribution. GPUI 0.2.2 on Windows starts a VSyncProvider thread in WindowsPlatform::begin_vsync_thread. In gpui/src/platform/windows/platform.rs lines 240–269 the thread waits for vertical sync, checks for device loss and calls RedrawWindow with RDW_INVALIDATE for every registered window. There is no dirty or visibility check. This explains periodic invalidations even without input. It does not establish how many reach Bob render or which thread consumes the measured CPU. Until focused, covered and minimized ETW traces confirm the cause, the idle gate remains open. See the [protocol](../PERF.md).
 
 Test a small upstream change that parks the thread until a frame is requested. Preserve device-loss recovery, resize, animation, cursor blinking and input wakeups. Compare the empty window and Bob again, including the latency of the first key after idle. Do not replace the toolkit or maintain a fork until this is tested.
 

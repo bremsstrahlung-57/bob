@@ -1,92 +1,31 @@
-# Performance baseline
+# M1 performance protocol
 
-## Protocol
+**No gate has passed under this protocol yet.** All previous debug, dev and test-profile numbers (including the hosted and simulated million-row window tests, idle control and selection probe) are non-evidence. The earlier single release runs also lacked controls. Supersede them only with the following measurements. Do not infer a pass from a missing sample.
 
-Measure on the same desktop and temporary directory for each app. Separate enumeration plus metadata and sorting from filtering and visible response. Exclude fixture creation and cleanup. Record build profile and cache conditions. Compare like endpoints only. Never treat process creation, a render callback or a completed scan as a displayed frame.
+## Run conditions
 
-Use generated folders of 10,000, 100,000 and 1,000,000 entries, Unicode names and a deep path beyond the legacy Windows limit. Check counts and names before accepting samples. Report errors and missing samples.
+Use release binaries only on one otherwise idle Windows desktop. Record commit, Rust version, CPU, RAM, Windows and Explorer versions, display Hz, power plan, disk, NTFS settings and executable versions. The [File Pilot release](https://filepilot.tech/) listed on 2026-12-20 is beta 0.8.5. Verify the installed executable before running.
 
-For input measure the delay from dispatch to a changed selection on screen. Report the nearest-rank p99 and the sample count. Require Bob to be strictly faster than File Pilot and below a display interval. Measure scrolling separately. Idle acceptance requires both zero CPU and no timer wakeups. CI memory and performance limits need repeatable measurements on a stable runner.
+Create a dedicated NTFS VHDX with a stable drive letter. Generate and verify fixtures before measurement. Record the exact fixture root and the temporary Microsoft Defender exclusion for that directory only, verify it with Get-MpPreference and remove only the added exclusion afterward. Never exclude the executables or disable Defender. Close handles and dismount and remount the VHDX before **each** cold run. This clears volume state, not necessarily host disk caches. For warm runs prime the same workload once immediately before timing. Do not include setup, priming or cleanup.
 
-## Windows machine
+For each fixture and cache state alternate application order (forward then reverse) for at least 30 valid runs per application. Keep raw samples, failures and rejected runs. Repeat incomplete blocks. Report median and interquartile range (Q1 to Q3) across runs separately for cold and warm. Never pool individual keystrokes as independent runs.
 
-Windows 11 Pro build 26300, Intel Core i5-8265U, 8,459,948,032 bytes physical memory, 1366 × 768 at 60 Hz. Temporary files were on C: NTFS. Rust 1.100.1, MSVC. Explorer 10.0.26100.10248 and File Pilot 0.7.0.0. Measurements below are local observations, not release guarantees.
+## Display
 
-## Selection response
+Build Bob with cargo build --locked --release -p bob. Compile tools/null.c with cl /O2 tools/null.c user32.lib gdi32.lib /link /subsystem:windows. Run tools/desktop.ps1 with -Folder, -Bob, -FilePilot and -NullApp pointing to the 10k fixture and executables. Alternate -Reverse each block. Remount or prime between programs using -Prepare. Keep geometry, focus and display identical.
 
-Run in PowerShell with the File Pilot executable path adjusted for the machine.
+The native control flips pixels on WM_KEYDOWN. Measure all four using SelectionProbe, 100 alternating arrows per run, dispatch through 90% strip change, including GDI capture but excluding hardware input and scanout. Subtract the paired control median and nearest-rank p99 from each app's corresponding statistic. Report the floor, raw values and signed deltas for Bob, Explorer and File Pilot. Bob's median p99 delta must be strictly below File Pilot's and below 1000 / Hz ms in each cache state.
 
-```powershell
-cargo build --locked -p bob
-cargo run --locked --release -p bob-bench -- 10k pwsh -NoProfile -File tools/desktop.ps1 -FilePilot D:\FPilot.exe -Bob (Resolve-Path target/debug/bob.exe).Path -Folder
-```
+For scrolling capture PresentMon displayed frame intervals for the target window's process and swap chain during identical continuous scroll input. Exclude startup and stationary periods. Report dropped frames and maximum as well as quartiles. No interval may exceed 1000 / Hz ms. Never use GDI for frame times.
 
-The probe needs an unobscured interactive desktop. It opens the same 10,000-file folder in each app, waits for loading, then alternates Up and Down between adjacent rows. It measures from a foreground check and key message dispatch to matching at least 90% of the changed pixels in a narrow vertical strip of the desktop. Each sample includes GDI capture time. This is software input to desktop readback. It excludes physical keyboard and display scanout. It does not measure scrolling or folder startup.
+## Engine and idle
 
-| App | Valid samples | Lower median (ms) | p99 (ms) | Maximum (ms) |
-| --- | ---: | ---: | ---: | ---: |
-| Explorer | 100 | 20.056 | 36.1009 | 36.1577 |
-| File Pilot | 100 | 27.7438 | 38.0826 | 38.643 |
-| Bob dev, 9bc56dd UI | 100 | 53.1842 | 67.2218 | 70.0221 |
+Compare Win32 and std on identical verified names and metadata at 1, 10, 100, 1k, 10k, 100k and 1M entries plus a deep Unicode path. Win32 median must be no slower at each of the first three sizes. Report enumeration, model allocation and index sort separately plus total and retained bytes per row before and after (target at most 80). Include reserved capacities. At 1M time a cancellable background search for 東京 through result collection (under 20 ms). Verify 10,000 matches.
 
-File Pilot and Bob ran consecutively. Explorer needed a separate run after adding UI Automation focus on its file list. Runs that lost focus or failed to match pixels were rejected. The larger fixture was being generated in the background. Cache state was uncontrolled. Repeat with release Bob and an otherwise idle machine before attributing costs to GPUI. The dev executable measured 42,058,752 bytes using Get-Item. That includes Bob and all linked dependencies.
+Set BOB_TRACE=1 and redirect stderr. After settling, capture 30 seconds without input separately focused, fully covered and minimized. Count render spans inside each interval, record per-thread CPU deltas and correlate Windows event tracing (ETW) timer and context-switch stacks by thread ID with the release idle_control example. Close normally to flush. Require zero CPU and no timer wakeups. Document attribution in ADR 0002.
 
-**Budget.** Require selection p99 below both the measured File Pilot p99 and one refresh interval (1000 ms divided by measured Hz). No scrolling frame may exceed the same interval. Bob missed the selection target. This sample cannot establish a toolkit blocker. No comparative data yet for startup, dragging or accessibility.
+## Reproduction and status
 
-## Engine baseline
+Build bob-bench with cargo build --locked --release -p bob-bench. On the mounted disk run target/release/bob-bench.exe prepare S:\bob-bench-fixtures once. Use tools/engine.ps1 -Vhdx D:\scratch.vhdx -Root S:\bob-bench-fixtures from the repository root in an elevated PowerShell session after verifying the exclusion. The script expects an exclusively owned, already mounted image. It writes engine-raw.csv and prints quartiles. Enumeration includes the legacy backend Entry allocations. Allocation measures packing those entries into pages. Sorting includes the unfiltered index and inverse positions. Total is the sum of these stages. Verification is outside timing. Capacity figures distinguish legacy rows, packed pages and pages with both indexes. They exclude allocator overhead.
 
-`cargo run --locked --release -p bob-bench -- all` creates new temporary folders, then times one std::fs::read_dir scan including metadata, lowercase keys and sort, followed by collecting matches for 東京. Every hundredth flat filename has a Unicode prefix. The deep tree ends in a Unicode filename. The cache was not flushed. Times include any background load. This run used the original scan implementation before trace instrumentation.
-
-| Fixture | Scan and sort | Filter | Matches |
-| --- | ---: | ---: | ---: |
-| Deep leaf, parent path of 454 UTF-16 units | 457.9 µs | 600 ns | 0 |
-| 10,000 | 28.565 ms | 596.2 µs | 100 |
-| 100,000 | 1.1599568 s | 14.5658 ms | 1,000 |
-| 1,000,000 | 16.8076927 s | 57.3991 ms | 10,000 |
-
-The separate release run of `bob-bench 10k` with capacity reporting measured 330 bytes per entry rounded up. It includes reserved row slots and path, display name and lowercase key capacities. It excludes allocator overhead, Git, selection and rendering. Temporary directory length affects this value. Desktop CI prints it on each OS. A timing regression threshold on shared runners remains uncalibrated.
-
-## M1 enumeration comparison
-
-### Simulated interaction on Windows
-
-On 2026-12-18 the Windows machine above ran `cargo test --locked -p bob million_in_window -- --ignored --nocapture` in the unoptimized test profile. A generated backend emitted one million sequential names into a real GPUI window. With cached natural keys the first observed update showed 512 rows at 87.8887 ms. The Down command selected a row at 88.022 ms and the same path remained selected when all rows were available at 1.9428292 s. This single sample measures model state from window setup, excluding physical enumeration and pixel presentation.
-
-### Physical million-entry window test
-
-[GitHub Actions run 50277992796](https://github.com/bremsstrahlung-57/bob/actions/runs/50277992796) ran commit `813658a` on 2026-12-18. The Windows hosted runner reported an AMD EPYC 9V45 with four logical processors and Rust 1.100.1. Both tests used the unoptimized test profile. Run the manual **Million-entry Windows test** workflow to reproduce. Ordinary desktop checks skip this fixture.
-
-The physical test created 1,000,000 empty files in a new temporary directory. Every hundredth name had a Unicode prefix. Creation took 1,101.7419649 s. A first pass through the Windows backend and streaming model published 256 entries after 223.714 ms and finished enumeration at 1.3011787 s. The GPUI test then reopened that directory with a warm filesystem cache.
-
-| Window test | First observed rows | First update | Down command selected a file | All rows available |
-| --- | ---: | ---: | ---: | ---: |
-| Generated names | 512 | 85.8923 ms | 85.9254 ms | 1.3828334 s |
-| Physical files | 1,024 | 375.8145 ms | 375.837 ms | 1.944414 s |
-
-Each row is one run measured from window setup. Both tests confirmed that the selected path survived the final update. The command ran inside the application. The times exclude keyboard dispatch and pixel presentation and cannot establish p99 latency. The physical test took 1,765.32 s including creation and cleanup. Do not compare these times directly with the release scan on the local Windows machine.
-
-### Physical enumeration on the local Windows machine
-
-On the same machine, a separate release `bob-bench 10k` run warmed the folder with std and checked each sorted result against it, including metadata. The million-file benchmark was cleaning up in the background. Times below follow execution order.
-
-| Fixture | Win32 | std | std | Win32 |
-| --- | ---: | ---: | ---: | ---: |
-| Deep Unicode leaf | 2.0821 ms | 428.3 µs | 435.2 µs | 1.1848 ms |
-| 10,000 files | 74.6232 ms | 105.687 ms | 51.1544 ms | 45.8336 ms |
-
-Win32 was faster in each adjacent comparison on the flat folder. The single-entry result favors std. Retest on network shares and with background work stopped. The intervals overlap across runs.
-
-## Traces
-
-Set `BOB_TRACE=1` in the process environment and redirect standard error. The benchmark writes CSV after measurement. Bob writes after the event loop returns. The bounded buffer discards excess events. Times are process-relative nanoseconds. A render span ends at element construction, before display. No filenames or key values are logged.
-
-## Windows idle and accessibility
-
-`tools/idle.ps1` queries UI Automation descendants after startup and samples process CPU time without input. Use the same command as the desktop test with `tools/idle.ps1 -Bob (Resolve-Path target/debug/bob.exe).Path -Folder` after `-File`. Build the control using `cargo build --locked --example idle_control` and repeat with the executable in target/debug/examples. The control ignores the folder argument.
-
-| Dev executable | Fixture | Elapsed ms | Process CPU ms | UIA descendants | List or data items |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Bob, same binary as selection test | 10,000 files | 30031.6852 | 453.125 | 0 | 0 |
-| GPUI 0.2.2 control | Empty div | 30020.5828 | 968.75 | 0 | 0 |
-
-Neither process met zero CPU. The background fixture generator was active and the windows were sampled separately. These are process totals, not per-thread attribution or timer wakeup counts. The control demonstrates activity without Bob code. GPUI's Windows redraw loop is a candidate for a [focused change](adr/0002-windows-idle.md). The file list was invisible to this UI Automation query. That establishes an accessibility gap in Bob, not the impossibility of adding a provider.
+The benchmark copy of [File Pilot](https://filepilot.tech/download) was downloaded to target/FPilot-latest.exe and verified as version 0.8.5.0 with a valid Authenticode signature. The existing installation was left intact. Hyper-V access was denied, Defender exclusions were unreadable and PresentMon was absent from PATH. All controlled results remain pending. See [live and throughput tests](WINDOWS-TESTS.md).

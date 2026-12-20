@@ -40,7 +40,7 @@ struct Browser {
     apps: Vec<apps::Program>,
     rows: bob_model::Rows,
     feed: Option<Task<()>>,
-    order_id: u64,
+    order_id: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pending_refresh: bool,
     visible: Vec<usize>,
     selected: std::collections::BTreeSet<usize>,
@@ -153,7 +153,7 @@ impl Browser {
             forward: vec![],
             rows: Default::default(),
             feed: None,
-            order_id: 0,
+            order_id: Default::default(),
             pending_refresh: false,
             visible: vec![],
             selected: Default::default(),
@@ -193,17 +193,19 @@ impl Browser {
         }
     }
 
-    fn current(&self) -> Option<&Entry> {
+    fn current(&self) -> Option<Entry> {
         if self.selected.len() != 1 {
             return None;
         }
-        self.selected.first().map(|&i| &self.rows[self.visible[i]])
+        self.selected
+            .first()
+            .map(|&i| self.rows.entry(self.visible[i]))
     }
 
     fn paths(&self) -> Vec<PathBuf> {
         self.selected
             .iter()
-            .map(|&i| self.rows[self.visible[i]].path.clone())
+            .map(|&i| self.rows.entry(self.visible[i]).path)
             .collect()
     }
 
@@ -498,7 +500,7 @@ impl Browser {
                 let names = self
                     .selected
                     .iter()
-                    .map(|&i| self.rows[self.visible[i]].name.as_str())
+                    .map(|&i| self.rows.entry(self.visible[i]).name)
                     .collect::<Vec<_>>()
                     .join("\n");
                 cx.write_to_clipboard(ClipboardItem::new_string(names));
@@ -514,8 +516,8 @@ impl Browser {
                 let folder = self
                     .current()
                     .filter(|r| r.dir)
-                    .map(|r| &r.path)
-                    .unwrap_or(&self.folder);
+                    .map(|r| r.path)
+                    .unwrap_or_else(|| self.folder.clone());
                 if let Err(e) = std::env::current_exe()
                     .and_then(|exe| std::process::Command::new(exe).arg(folder).spawn())
                 {
@@ -616,6 +618,9 @@ impl Browser {
 mod render;
 use render::*;
 fn main() {
+    if let Err(error) = bob_jobs::recover() {
+        eprintln!("Transfer recovery: {error}")
+    }
     let trace = bob_core::trace::start();
     let home = std::env::home_dir().unwrap_or_default();
     let folder = std::env::args_os()

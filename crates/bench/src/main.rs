@@ -54,7 +54,7 @@ fn measure(path: &Path, count: usize) -> io::Result<()> {
     let scan_time = start.elapsed();
     assert_eq!(rows.len(), count);
     #[cfg(windows)]
-    if count <= 100_000 {
+    {
         use bob_fs_backend::{Backend, Win32};
         for (label, backend) in [
             ("Win32", &Win32 as &dyn Backend),
@@ -80,7 +80,7 @@ fn measure(path: &Path, count: usize) -> io::Result<()> {
             .iter()
             .map(|row| row.path.capacity() + row.name.capacity() + row.key.capacity())
             .sum::<usize>();
-    if count == 1 {
+    if count == 1 && !path.ends_with("flat-1") {
         assert_eq!(rows[0].name, "नमस्ते-🌿.txt");
     } else {
         assert_eq!(hits.len(), count.div_ceil(100));
@@ -93,11 +93,102 @@ fn measure(path: &Path, count: usize) -> io::Result<()> {
     Ok(())
 }
 
+fn sample(
+    path: &Path,
+    count: usize,
+    label: &str,
+    backend: &dyn bob_fs_backend::Backend,
+) -> io::Result<()> {
+    struct Input(std::sync::Mutex<Vec<bob_core::Entry>>);
+    impl bob_fs_backend::Backend for Input {
+        fn visit(&self, _: &Path, emit: &mut dyn FnMut(bob_core::Entry) -> bool) -> io::Result<()> {
+            for row in self.0.lock().unwrap().drain(..) {
+                if !emit(row) {
+                    break;
+                }
+            }
+            Ok(())
+        }
+    }
+    let start = Instant::now();
+    let mut raw = Vec::new();
+    backend.visit(path, &mut |row| {
+        raw.push(row);
+        true
+    })?;
+    let enumerate = start.elapsed();
+    assert_eq!(raw.len(), count);
+    let before = raw.capacity() * size_of::<bob_core::Entry>()
+        + raw
+            .iter()
+            .map(|r| r.name.capacity() + r.path.capacity() + r.key.capacity())
+            .sum::<usize>();
+    let mut rows = bob_model::Rows::default();
+    let alloc = Instant::now();
+    bob_model::stream(
+        &Input(std::sync::Mutex::new(raw)),
+        path,
+        |snapshot, done| {
+            if done {
+                rows = snapshot
+            }
+            true
+        },
+        || false,
+    )?;
+    let allocate = alloc.elapsed();
+    let repo = Default::default();
+    let sort = Instant::now();
+    let (ids, positions) = rows.order(&repo, "", true, false, bob_model::Sort::Name, false);
+    let sorted = sort.elapsed();
+    let retained = rows.storage() + (ids.capacity() + positions.capacity()) * size_of::<usize>();
+    let filter = Instant::now();
+    let hits = rows.filter(&repo, "東京", true, false, || false).unwrap();
+    let filtered = filter.elapsed();
+    assert_eq!(hits.len(), count.div_ceil(100));
+    let mut reference = scan_with(&Standard, path)?;
+    reference.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    for (id, expected) in ids.into_iter().zip(reference) {
+        assert_eq!(rows.entry(id), expected)
+    }
+    println!(
+        "backend={label} count={count} enumerate_ns={} allocate_ns={} sort_ns={} total_ns={} filter_ns={} before_B={} packed_B={} with_indexes_B={}",
+        enumerate.as_nanos(),
+        allocate.as_nanos(),
+        sorted.as_nanos(),
+        (enumerate + allocate + sorted).as_nanos(),
+        filtered.as_nanos(),
+        before.div_ceil(count),
+        rows.storage().div_ceil(count),
+        retained.div_ceil(count)
+    );
+    Ok(())
+}
 fn main() -> io::Result<()> {
     let trace = bob_core::trace::start();
     let mut args = env::args_os().skip(1);
     let sizes = match args.next().as_deref().and_then(|arg| arg.to_str()) {
-        None | Some("all") => &[10_000, 100_000, 1_000_000][..],
+        Some("sample") => {
+            let path = PathBuf::from(args.next().expect("fixture"));
+            let count = args.next().unwrap().to_str().unwrap().parse().unwrap();
+            let label = args.next().unwrap();
+            let backend: &dyn bob_fs_backend::Backend = match label.to_str().unwrap() {
+                "std" => &Standard,
+                #[cfg(windows)]
+                "win32" => &bob_fs_backend::Win32,
+                _ => return Err(io::Error::other("Unknown backend")),
+            };
+            return sample(&path, count, label.to_str().unwrap(), backend);
+        }
+        Some("prepare") => {
+            let path = PathBuf::from(args.next().expect("new fixture root"));
+            fs::create_dir(&path)?;
+            for count in [1, 10, 100, 1000, 10000, 100000, 1000000] {
+                populate(&path, count)?;
+            }
+            return Ok(());
+        }
+        None | Some("all") => &[1, 10, 100, 1000, 10_000, 100_000, 1_000_000][..],
         Some("10k") => &[10_000][..],
         Some("100k") => &[100_000][..],
         Some("1m") => &[1_000_000][..],

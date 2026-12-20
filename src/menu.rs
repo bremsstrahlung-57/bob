@@ -219,7 +219,7 @@ impl Browser {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| self.selected.is_empty() || self.selected.contains(i))
-                .map(|(_, i)| &self.rows[*i]);
+                .map(|(_, i)| self.rows.entry(*i));
             let (mut folders, mut files, mut bytes) = (0, 0, 0u64);
             for r in rows {
                 if r.dir {

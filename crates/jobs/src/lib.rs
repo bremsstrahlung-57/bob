@@ -1,4 +1,6 @@
 mod history;
+mod recovery;
+pub use recovery::recover;
 mod recycle;
 pub use history::{Conflict, Operation, transfer};
 pub use recycle::{Recycled, recycle};
@@ -99,6 +101,50 @@ pub fn copy_with(source: &Path, target: &Path, progress: &mut Progress<'_>) -> i
     result
 }
 
+fn copy_small(files: &[(PathBuf, PathBuf)], progress: &mut Progress<'_>) -> io::Result<()> {
+    if files.len() < 4 {
+        for (source, target) in files {
+            copy_item(source, target, progress)?
+        }
+        return Ok(());
+    }
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let (send, recv) = std::sync::mpsc::channel();
+        for chunk in files.chunks(files.len().div_ceil(4)) {
+            let send = send.clone();
+            let stop = &cancelled;
+            scope.spawn(move || {
+                for (source, target) in chunk {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let mut size = 0;
+                    let result = copy_item(source, target, &mut |_, total| {
+                        size = total;
+                        if stop.load(Ordering::Relaxed) {
+                            return Err(io::ErrorKind::Interrupted.into());
+                        }
+                        Ok(())
+                    });
+                    let failed = result.is_err();
+                    if send.send(result.map(|_| size)).is_err() || failed {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(send);
+        for result in recv {
+            if let Err(error) = result.and_then(|n| progress(n, n)) {
+                cancelled.store(true, Ordering::Relaxed);
+                return Err(error);
+            }
+        }
+        Ok(())
+    })
+}
+
 fn copy_item(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::Result<()> {
     let info = source.symlink_metadata()?;
     #[cfg(windows)]
@@ -114,10 +160,23 @@ fn copy_item(source: &Path, target: &Path, progress: &mut Progress<'_>) -> io::R
     progress(0, info.len())?;
     if info.is_dir() {
         fs::create_dir(target)?;
+        let mut small = Vec::new();
         for child in fs::read_dir(source)? {
             let child = child?;
-            copy_item(&child.path(), &target.join(child.file_name()), progress)?;
+            let path = child.path();
+            let dest = target.join(child.file_name());
+            let meta = child.metadata()?;
+            if meta.is_file() && meta.len() <= 1024 * 1024 {
+                small.push((path, dest));
+                if small.len() == 512 {
+                    copy_small(&small, progress)?;
+                    small.clear()
+                }
+            } else {
+                copy_item(&path, &dest, progress)?
+            }
         }
+        copy_small(&small, progress)?;
         #[cfg(windows)]
         {
             use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
@@ -215,7 +274,7 @@ fn copy_file(
 fn copy_file(
     source: &Path,
     target: &Path,
-    _: &fs::Metadata,
+    info: &fs::Metadata,
     progress: &mut Progress<'_>,
 ) -> io::Result<()> {
     use windows::{
@@ -262,7 +321,12 @@ fn copy_file(
             Some(report),
             Some((&raw mut state).cast()),
             None,
-            COPY_FILE_FAIL_IF_EXISTS,
+            COPY_FILE_FAIL_IF_EXISTS
+                | if info.len() >= 128 * 1024 * 1024 {
+                    COPY_FILE_NO_BUFFERING
+                } else {
+                    COPYFILE_FLAGS(0)
+                },
         )
     };
     if let Some(error) = state.error {
@@ -270,3 +334,5 @@ fn copy_file(
     }
     result.map_err(Into::into)
 }
+#[cfg(test)]
+mod crash;

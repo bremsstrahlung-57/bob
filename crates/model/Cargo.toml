@@ -6,3 +6,5 @@ edition = "2024"
 [dependencies]
 bob-core = { path = "../core" }
 bob-fs-backend = { path = "../fs-backend" }
+memchr = "2"
+rayon = "1"

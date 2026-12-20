@@ -18,9 +18,13 @@ jobs:
           Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory
           Get-Volume -DriveLetter ([IO.Path]::GetTempPath()[0]) | Select-Object FileSystem,SizeRemaining
           rustc -V
+      - name: Build the release engine probe
+        run: cargo build --locked --release -p bob-bench
       - name: Verify the window with generated rows
         id: synthetic
-        run: cargo test --locked -p bob --bin bob -- tests::million_in_window --exact --ignored --nocapture
+        run: cargo test --release --locked -p bob --bin bob -- tests::million_in_window --exact --ignored --nocapture
       - name: Check interaction during physical enumeration
+        env:
+          BOB_RELEASE_PROBE: target/release/bob-bench.exe
         if: ${{ !cancelled() && steps.synthetic.outcome != 'skipped' }}
-        run: cargo test --locked -p bob --bin bob -- tests::million_on_disk --exact --ignored --nocapture
+        run: cargo test --release --locked -p bob --bin bob -- tests::million_on_disk --exact --ignored --nocapture

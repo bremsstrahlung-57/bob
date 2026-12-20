@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)][string]$FilePilot,
     [Parameter(Mandatory)][string]$Bob,
     [int]$Samples = 100,
-    [switch]$ExplorerOnly
+    [Parameter(Mandatory)][string]$NullApp,
+    [Parameter(Mandatory)][scriptblock]$Prepare,
+    [switch]$Reverse
 )
 $ErrorActionPreference = 'Stop'
 $Folder = (Resolve-Path -LiteralPath $Folder).Path
@@ -15,9 +17,10 @@ if (!(Split-Path $Folder -Leaf).StartsWith('flat-') -or
 Add-Type -Path "$PSScriptRoot/SelectionProbe.cs"
 $shell = New-Object -ComObject Shell.Application
 $failed = $false
-$programs = @('explorer.exe')
-if (!$ExplorerOnly) { $programs += @($FilePilot, $Bob) }
+$programs = @($NullApp, "explorer.exe", $FilePilot, $Bob)
+if ($Reverse) { [array]::Reverse($programs) }
 foreach ($program in $programs) {
+    & $Prepare $program $Folder
     $explorer = $program -eq 'explorer.exe'
     $window = [IntPtr]::Zero
     $before = @($shell.Windows() | ForEach-Object { $_.HWND })

@@ -205,10 +205,26 @@ pub fn transfer(
         &log,
         &format!("transfer cut={cut} from={source:?} to={dest:?} previous={replaced:?}"),
     )?;
+    let intent = recovery::Intent::begin(&folder, &dest)?;
+    #[cfg(test)]
+    crate::crash::stop(0);
     let staged = folder.join("ready");
     if !cut {
-        copy_with(source, &staged, progress)?;
+        if let Err(error) = copy_item(source, &staged, progress) {
+            if let Ok(meta) = staged.symlink_metadata() {
+                if meta.is_dir() {
+                    fs::remove_dir_all(&staged)?
+                } else {
+                    fs::remove_file(&staged)?
+                }
+            }
+            record(&log, "cancelled")?;
+            intent.finish()?;
+            return Err(error);
+        }
     }
+    #[cfg(test)]
+    crate::crash::stop(2);
     if let Some(old) = &replaced {
         if Some(stamp(&dest)?) != previous_stamp {
             return Err(io::Error::other(format!(
@@ -218,6 +234,8 @@ pub fn transfer(
         }
         rename(&dest, old)?;
     }
+    #[cfg(test)]
+    crate::crash::stop(3);
     if let Err(error) = rename(if cut { source } else { &staged }, &dest) {
         let error = if let Some(old) = &replaced {
             rollback(error, old, &dest)
@@ -229,8 +247,11 @@ pub fn transfer(
             format!("{error}. Inspect {}", folder.display()),
         ));
     }
+    #[cfg(test)]
+    crate::crash::stop(4);
     let stamp = stamp(&dest)?;
     record(&log, "complete")?;
+    intent.finish()?;
     Ok(Operation {
         target: dest,
         back,

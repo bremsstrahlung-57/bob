@@ -272,6 +272,22 @@ fn million_on_disk() {
             "item"
         };
         fs::File::create_new(temp.0.join(format!("{prefix}-{i:06}.txt"))).unwrap();
+        if [1, 10, 100, 1000, 10000, 100000, 1000000].contains(&(i + 1))
+            && let Some(probe) = std::env::var_os("BOB_RELEASE_PROBE")
+        {
+            for backend in ["std", "win32", "win32", "std"] {
+                assert!(
+                    std::process::Command::new(&probe)
+                        .arg("sample")
+                        .arg(&temp.0)
+                        .arg((i + 1).to_string())
+                        .arg(backend)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            }
+        }
         if (i + 1) % 100_000 == 0 {
             eprintln!("created={} elapsed={:?}", i + 1, start.elapsed());
         }
@@ -471,11 +487,12 @@ fn windows_transfer_edges() {
         fs::metadata(&source).unwrap().modified().unwrap(),
         fs::metadata(&dest).unwrap().modified().unwrap()
     );
-    let junction = root.0.join("junction");
+    let junction = root.0.join("real/junction");
     let dir = root.0.join("real");
     fs::create_dir(&dir).unwrap();
-    assert!(powershell().args(["-Command","New-Item -ItemType Junction -Path junction -Target (Resolve-Path real).Path -ErrorAction Stop | Out-Null"]).current_dir(&root.0).status().unwrap().success());
+    assert!(powershell().args(["-Command","New-Item -ItemType Junction -Path real/junction -Target (Resolve-Path real).Path -ErrorAction Stop | Out-Null"]).current_dir(&root.0).status().unwrap().success());
     assert!(copy(&junction, &root.0.join("bad")).is_err());
+    assert!(copy(&dir, &root.0.join("loop")).is_err());
     assert!(dir.exists());
 }
 
@@ -552,4 +569,62 @@ fn changed_child_blocks_source_recycling() {
     fs::write(source.join("child"), b"new").unwrap();
     assert!(op.verify_copy(&source, &mut || Ok(())).is_err());
     assert_eq!(fs::read(target.join("child")).unwrap(), b"old");
+}
+
+#[test]
+fn disappearing_source_and_recursive_destination() {
+    let root = Temp::new("vanish");
+    let src = root.0.join("source");
+    fs::create_dir(&src).unwrap();
+    let file = src.join("data");
+    fs::write(&file, b"contents").unwrap();
+    assert!(copy(&src, &src.join("nested")).is_err());
+    let dest = root.0.join("dest");
+    let mut calls = 0;
+    assert!(
+        bob_jobs::copy_with(&src, &dest, &mut |_, _| {
+            calls += 1;
+            if calls == 2 {
+                fs::remove_file(&file)?
+            }
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(calls, 2);
+    assert!(!dest.exists());
+    assert_eq!(root.0.read_dir().unwrap().count(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn retry_locked_file_after_skipping_it() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = Temp::new("retry");
+    let src = root.0.join("source");
+    let dest = root.0.join("dest");
+    fs::write(&src, b"locked").unwrap();
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&src)
+        .unwrap();
+    assert!(copy(&src, &dest).is_err());
+    assert!(!dest.exists());
+    let other = root.0.join("other");
+    fs::write(&other, b"ok").unwrap();
+    copy(&other, &root.0.join("next")).unwrap();
+    drop(lock);
+    copy(&src, &dest).unwrap();
+    assert_eq!(fs::read(dest).unwrap(), b"locked");
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_symlink_loop() {
+    let root = Temp::new("loop");
+    let src = root.0.join("source");
+    fs::create_dir(&src).unwrap();
+    std::os::unix::fs::symlink(&src, src.join("again")).unwrap();
+    assert!(copy(&src, &root.0.join("dest")).is_err());
 }
