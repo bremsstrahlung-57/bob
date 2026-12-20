@@ -8,7 +8,7 @@ impl Browser {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let active = match key {
-            "apply-all" => self.transfers.all,
+            "apply-all" => self.transfers.foreground().is_some_and(|job| job.all),
             "hidden" => self.hidden,
             "git" => self.changed,
             "find" => !self.query.is_empty(),
@@ -596,23 +596,29 @@ impl Render for Browser {
                         .px_3()
                         .gap_1()
                         .bg(rgb(HOVER))
-                        .when(self.transfers.conflict, |b| {
-                            b.child(button("skip", "Skip", None))
-                                .child(button("both", "Keep both", None))
-                                .child(button("replace", "Replace", None))
-                                .child(button("apply-all", "Apply to all", None))
-                        })
-                        .when(!self.transfers.conflict, |b| {
-                            b.child(button(
-                                "pause-job",
-                                if self.transfers.paused {
-                                    "Resume"
-                                } else {
-                                    "Pause"
-                                },
-                                None,
-                            ))
-                        })
+                        .when(
+                            self.transfers.foreground().is_some_and(|job| job.conflict),
+                            |b| {
+                                b.child(button("skip", "Skip", None))
+                                    .child(button("both", "Keep both", None))
+                                    .child(button("replace", "Replace", None))
+                                    .child(button("apply-all", "Apply to all", None))
+                            },
+                        )
+                        .when(
+                            !self.transfers.foreground().is_some_and(|job| job.conflict),
+                            |b| {
+                                b.child(button(
+                                    "pause-job",
+                                    if self.transfers.foreground().is_some_and(|job| job.paused) {
+                                        "Resume"
+                                    } else {
+                                        "Pause"
+                                    },
+                                    None,
+                                ))
+                            },
+                        )
                         .child(button("cancel-job", "Cancel", None)),
                 )
             })

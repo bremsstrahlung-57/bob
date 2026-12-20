@@ -14,9 +14,14 @@ struct Batch {
 #[derive(Default)]
 pub(super) struct Transfers {
     waiting: VecDeque<Batch>,
-    control: Option<Sender<&'static str>>,
+    running: VecDeque<Job>,
+    next_id: u64,
     undo: Vec<History>,
     redo: Vec<History>,
+}
+pub(super) struct Job {
+    id: u64,
+    control: Sender<&'static str>,
     pub conflict: bool,
     pub paused: bool,
     pub all: bool,
@@ -213,7 +218,7 @@ impl Browser {
         .detach();
     }
     pub(super) fn next_transfer(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy && !self.transfers.active() {
             return;
         }
         let Some(batch) = self.transfers.waiting.pop_front() else {
@@ -222,44 +227,67 @@ impl Browser {
         self.busy = true;
         let (tx, rx) = async_channel::bounded(4);
         let (control, commands) = async_channel::unbounded();
-        self.transfers.control = Some(control);
-        self.transfers.progress = "Starting transfer…".into();
+        let id = self.transfers.next_id;
+        self.transfers.next_id += 1;
+        self.transfers.running.push_back(Job {
+            id,
+            control,
+            progress: "Waiting for disk…".into(),
+            paused: false,
+            conflict: false,
+            all: false,
+        });
         cx.background_executor()
             .spawn(async move {
                 std::thread::spawn(move || {
-                    let result = run(batch, &tx, &commands);
+                    let devices = bob_jobs::device::reserve(
+                        batch
+                            .paths
+                            .iter()
+                            .chain(batch.folder.iter())
+                            .map(PathBuf::as_path),
+                        || checkpoint(&commands),
+                    );
+                    let result = devices.and_then(|_guard| run(batch, &tx, &commands));
                     let _ = tx.send_blocking(Event::End(result));
                 });
             })
             .detach();
         cx.spawn(async move |view, cx| {
+            let mut completed = Vec::new();
             while let Ok(event) = rx.recv().await {
                 if view
                     .update(cx, |this, cx| {
                         let jobs = &mut this.transfers;
+                        let index = jobs.running.iter().position(|job| job.id == id).unwrap();
+                        let job = &mut jobs.running[index];
                         match event {
-                            Event::Progress(text) => jobs.progress = text,
+                            Event::Progress(text) => job.progress = text,
                             Event::Conflict(text) => {
-                                jobs.progress = text;
-                                jobs.conflict = true;
+                                job.progress = text;
+                                job.conflict = true;
+                                // fixed: a later job can hold a disk that the first job is waiting for.
+                                if !jobs.running[0].conflict {
+                                    let blocked = jobs.running.remove(index).unwrap();
+                                    jobs.running.push_front(blocked);
+                                }
                             }
-                            Event::Completed(op) => {
-                                jobs.undo.push(op);
-                                jobs.redo.clear();
-                            }
+                            Event::Completed(op) => completed.push(op),
                             Event::End(result) => {
-                                jobs.control = None;
-                                jobs.conflict = false;
-                                jobs.paused = false;
-                                jobs.all = false;
-                                jobs.progress.clear();
-                                this.busy = false;
+                                jobs.running.remove(index);
+                                if !completed.is_empty() {
+                                    jobs.undo.append(&mut completed);
+                                    jobs.redo.clear();
+                                }
+                                this.busy = jobs.active();
                                 this.message = match result {
                                     Ok(0) => "Done".into(),
                                     Ok(n) => format!("{n} skipped"),
                                     Err(e) => e.to_string(),
                                 };
-                                this.reload(cx);
+                                if !this.busy {
+                                    this.reload(cx);
+                                }
                                 this.next_transfer(cx);
                             }
                         }
@@ -324,41 +352,49 @@ impl Browser {
 }
 impl Transfers {
     pub(super) fn active(&self) -> bool {
-        self.control.is_some()
+        !self.running.is_empty()
+    }
+    pub(super) fn foreground(&self) -> Option<&Job> {
+        self.running.front()
     }
     pub(super) fn status(&self) -> String {
-        format!("{} queued · {}", self.waiting.len(), self.progress)
+        format!(
+            "{} jobs · {}",
+            self.running.len() + self.waiting.len(),
+            self.running[0].progress
+        )
     }
     pub(super) fn command(&mut self, key: &str) -> bool {
-        let Some(tx) = &self.control else {
+        let Some(job) = self.running.front_mut() else {
             return false;
         };
+        let tx = &job.control;
         let action = match key {
             "pause-job" => {
-                self.paused = !self.paused;
-                if self.paused { "pause" } else { "resume" }
+                job.paused = !job.paused;
+                if job.paused { "pause" } else { "resume" }
             }
             "cancel-job" => "cancel",
             "apply-all" => {
-                self.all = !self.all;
+                job.all = !job.all;
                 return true;
             }
-            "skip" if self.conflict => {
-                if self.all {
+            "skip" if job.conflict => {
+                if job.all {
                     "skip-all"
                 } else {
                     "skip"
                 }
             }
-            "both" if self.conflict => {
-                if self.all {
+            "both" if job.conflict => {
+                if job.all {
                     "both-all"
                 } else {
                     "both"
                 }
             }
-            "replace" if self.conflict => {
-                if self.all {
+            "replace" if job.conflict => {
+                if job.all {
                     "replace-all"
                 } else {
                     "replace"
@@ -366,7 +402,7 @@ impl Transfers {
             }
             _ => return false,
         };
-        self.conflict = false;
+        job.conflict = false;
         let _ = tx.try_send(action);
         true
     }

@@ -1,3 +1,6 @@
+#[cfg(windows)]
+mod clone;
+pub mod device;
 mod history;
 mod recovery;
 pub use recovery::recover;
@@ -309,6 +312,9 @@ fn copy_file(
                 PROGRESS_CANCEL
             }
         }
+    }
+    if clone::try_clone(source, target, info, progress)? {
+        return Ok(());
     }
     let mut state = State {
         callback: progress,

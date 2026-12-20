@@ -628,3 +628,29 @@ fn refuses_symlink_loop() {
     std::os::unix::fs::symlink(&src, src.join("again")).unwrap();
     assert!(copy(&src, &root.0.join("dest")).is_err());
 }
+
+#[test]
+fn parallel_tree_cancel_and_retry() {
+    let root = Temp::new("parallel");
+    let src = root.0.join("src");
+    let dest = root.0.join("dest");
+    fs::create_dir(&src).unwrap();
+    for i in 0..32 {
+        fs::write(src.join(i.to_string()), [i; 64]).unwrap()
+    }
+    let err = bob_jobs::copy_with(&src, &dest, &mut |done, _| {
+        if done > 0 {
+            Err(std::io::ErrorKind::Interrupted.into())
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+    assert!(!dest.exists());
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 1);
+    copy(&src, &dest).unwrap();
+    for i in 0..32 {
+        assert_eq!(fs::read(dest.join(i.to_string())).unwrap(), [i; 64])
+    }
+}

@@ -1,4 +1,5 @@
 # Only run on a disposable hosted runner. Never attach an existing disk.
+param([switch]$ShellOnly)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires a disposable Windows hosted runner'
@@ -19,6 +20,7 @@ $partition | Format-Volume -FileSystem NTFS -NewFileSystemLabel BobScratch -Conf
 $root='S:\bob-bench-fixtures'
 $added=$false
 try {
+    if ($ShellOnly) {& "$PSScriptRoot/shell-tests.ps1" -Root 'S:\'; return}
     $env:BOB_SCRATCH='S:\'
     cargo test --locked --release -p bob-jobs -- --exact crash::cross_volume --ignored --nocapture
     $crossFailed=$LASTEXITCODE
