@@ -84,3 +84,29 @@ fn restart() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires a dedicated NTFS scratch volume"]
+fn cross_volume() {
+    let scratch = PathBuf::from(std::env::var_os("BOB_SCRATCH").unwrap());
+    let root = std::env::temp_dir().join(format!("bob-cross-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = root.join("source");
+    let dest = scratch.join("cross-volume-test");
+    fs::write(&source, vec![42; 1_048_576]).unwrap();
+    let result = transfer(&source, &dest, true, Conflict::Stop, &mut |_, _| Ok(()));
+    assert_eq!(result.err().unwrap().kind(), io::ErrorKind::CrossesDevices);
+    assert!(source.exists() && !dest.exists());
+    let mut copy = transfer(&source, &dest, false, Conflict::Stop, &mut |_, _| Ok(())).unwrap();
+    copy.verify_copy(&source, &mut || Ok(())).unwrap();
+    assert_eq!(fs::read(&source).unwrap(), fs::read(&dest).unwrap());
+    copy.undo().unwrap();
+    assert!(!dest.exists() && source.exists());
+    copy.redo().unwrap();
+    copy.verify_copy(&source, &mut || Ok(())).unwrap();
+    let mut deleted = recycle(&source).unwrap();
+    assert!(!source.exists() && dest.exists());
+    deleted.undo().unwrap();
+    assert_eq!(fs::read(&source).unwrap(), fs::read(&dest).unwrap());
+}

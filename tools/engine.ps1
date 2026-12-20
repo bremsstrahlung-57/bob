@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Vhdx,
     [Parameter(Mandatory)][string]$Root,
     [string]$Bench = "$PSScriptRoot/../target/release/bob-bench.exe",
-    [int]$Runs=30
+    [int]$Runs=30,
+    [switch]$Hosted
 )
 $ErrorActionPreference='Stop'
 if ($Runs -lt 30) {throw 'Need at least 30 runs'}
@@ -11,10 +12,12 @@ $Root=(Resolve-Path -LiteralPath $Root).Path
 function Assert-FixtureVolume {
     $drive=(Get-Item -LiteralPath $Root).PSDrive.Name
     $disk=(Get-Partition -DriveLetter $drive).DiskNumber
-    if (!(Get-VHD -Path $Vhdx).Attached -or (Get-VHD -Path $Vhdx).DiskNumber -ne $disk) {throw 'Wrong fixture volume'}
-    if ($Root -notin (Get-MpPreference).ExclusionPath) {throw 'Missing fixture exclusion'}
+    $image=Get-DiskImage -ImagePath $Vhdx
+    if (!$image.Attached -or ($image | Get-Disk).Number -ne $disk) {throw 'Wrong fixture volume'}
+    if (!$Hosted -and $Root -notin (Get-MpPreference).ExclusionPath) {throw 'Missing fixture exclusion'}
 }
 Assert-FixtureVolume
+if (Test-Path engine-raw.csv) {throw "Use a fresh output directory"}
 $results=foreach ($size in 1,10,100,1000,10000,100000,1000000) {
     $folder=Join-Path $Root "flat-$size"
     foreach ($cache in 'cold','warm') {
@@ -23,8 +26,8 @@ $results=foreach ($size in 1,10,100,1000,10000,100000,1000000) {
             if ($run%2) {[array]::Reverse($order)}
             foreach ($app in $order) {
                 if ($cache -eq 'cold') {
-                    Dismount-VHD -Path $Vhdx
-                    Mount-VHD -Path $Vhdx
+                    Dismount-DiskImage -ImagePath $Vhdx
+                    Mount-DiskImage -ImagePath $Vhdx | Out-Null
                     Assert-FixtureVolume
                 } else {
                     $null=& $Bench sample $folder $size $app
@@ -37,12 +40,13 @@ $results=foreach ($size in 1,10,100,1000,10000,100000,1000000) {
                     $key,$value=$pair.Split('=')
                     $row[$key]=$value
                 }
+                [pscustomobject]$row | Export-Csv -NoTypeInformation -Append -Path engine-raw.csv
                 [pscustomobject]$row
             }
         }
     }
 }
-$results | Export-Csv -NoTypeInformation -NoClobber -Path engine-raw.csv
+
 $results | Group-Object count,cache,backend | ForEach-Object {
     $group=$_
     foreach ($metric in 'enumerate_ns','allocate_ns','sort_ns','total_ns','filter_ns','before_B','packed_B','with_indexes_B'){

@@ -1,0 +1,24 @@
+name: Windows scratch volume
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build release probe
+        run: cargo build --locked --release -p bob-bench
+      - name: Record runner
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber,TotalVisibleMemorySize
+          rustc -V
+      - name: Cross-volume transfer and cold and warm engine measurements
+        run: ./tools/scratch.ps1
+      - name: Print raw samples
+        if: always()
+        run: if (Test-Path engine-raw.csv) {Get-Content engine-raw.csv}
