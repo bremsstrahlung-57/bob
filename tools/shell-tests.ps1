@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$Root)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Requires a disposable Windows hosted runner'}
+Add-Type -AssemblyName System.Windows.Forms
 $shell=New-Object -ComObject Shell.Application
 $probe='target/release/examples/clipboard_probe.exe'
 $failed=0
@@ -14,9 +15,20 @@ foreach ($direction in 'ExplorerToBob','BobToExplorer') {
             [IO.File]::WriteAllText($path,$name)
             if ($direction -eq 'ExplorerToBob') {
                 $shell.NameSpace($Root).ParseName($name).InvokeVerb($action)
-                Start-Sleep -Milliseconds 500
-                & $probe read $action $path
-                if ($LASTEXITCODE) {throw 'Bob could not read the Explorer file list and effect'}
+                $timer=[Diagnostics.Stopwatch]::StartNew()
+                do {
+                    [Windows.Forms.Application]::DoEvents()
+                    Start-Sleep -Milliseconds 50
+                    $list=[Windows.Forms.Clipboard]::GetFileDropList()
+                } while ($path -notin $list -and $timer.Elapsed.TotalSeconds -lt 5)
+                if ($path -notin $list){throw "Shell did not publish the selected path in CF_HDROP"}
+                Write-Output "Explorer formats $([Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', ')"
+                $reader=Start-Process -PassThru -NoNewWindow -FilePath $probe -ArgumentList @("read",$action,('"'+$path+'"'))
+                while (!$reader.HasExited) {
+                    [Windows.Forms.Application]::DoEvents()
+                    Start-Sleep -Milliseconds 10
+                }
+                if ($reader.ExitCode) {throw 'Bob could not read the Explorer file list and effect'}
             } else {
                 & $probe write $action $path
                 if ($LASTEXITCODE) {throw 'Bob could not write the clipboard'}

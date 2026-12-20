@@ -1,9 +1,16 @@
 name: Windows desktop probes
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        type: choice
+        options: [all, clipboard, idle]
+        default: all
 permissions:
   contents: read
 jobs:
   clipboard:
+    if: inputs.probe != 'idle'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -13,6 +20,7 @@ jobs:
       - run: cargo build --locked --release -p bob-shell-integration --example clipboard_probe
       - run: ./tools/scratch.ps1 -ShellOnly
   idle:
+    if: inputs.probe != 'clipboard'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

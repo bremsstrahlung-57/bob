@@ -23,6 +23,7 @@ pub(super) struct Job {
     id: u64,
     control: Sender<&'static str>,
     pub conflict: bool,
+    pub locked: bool,
     pub paused: bool,
     pub all: bool,
     pub progress: String,
@@ -34,6 +35,7 @@ enum History {
 enum Event {
     Progress(String),
     Conflict(String),
+    Locked(String),
     Completed(History),
     End(io::Result<usize>),
 }
@@ -59,7 +61,7 @@ fn run(batch: Batch, events: &Sender<Event>, control: &Receiver<&str>) -> io::Re
     let mut policy = None;
     let mut skipped = 0;
     let n = batch.paths.len();
-    for (i, path) in batch.paths.into_iter().enumerate() {
+    'items: for (i, path) in batch.paths.into_iter().enumerate() {
         checkpoint(control)?;
         let Some(folder) = &batch.folder else {
             let op = bob_jobs::recycle(&path)?;
@@ -135,17 +137,39 @@ fn run(batch: Batch, events: &Sender<Event>, control: &Receiver<&str>) -> io::Re
         } else {
             None
         };
-        let transfer = bob_jobs::transfer(&path, &dest, batch.cut, action, &mut progress);
-        let across = batch.cut
-            && transfer
-                .as_ref()
-                .is_err_and(|e| e.kind() == io::ErrorKind::CrossesDevices);
-        let op = if across {
-            bob_jobs::transfer(&path, &dest, false, action, &mut progress)
-        } else {
-            transfer
-        }
-        .map_err(|e| io::Error::other(format!("{} · {e}", path.display())))?;
+        let (op, across) = loop {
+            let transfer = bob_jobs::transfer(&path, &dest, batch.cut, action, &mut progress);
+            let across = batch.cut
+                && transfer
+                    .as_ref()
+                    .is_err_and(|e| e.kind() == io::ErrorKind::CrossesDevices);
+            let result = if across {
+                bob_jobs::transfer(&path, &dest, false, action, &mut progress)
+            } else {
+                transfer
+            };
+            match result {
+                Ok(op) => break (op, across),
+                Err(e)
+                    if cfg!(windows)
+                        && matches!(e.raw_os_error(), Some(32 | 33))
+                        && !dest.try_exists()? =>
+                {
+                    events
+                        .send_blocking(Event::Locked(format!("File in use · {}", path.display())))
+                        .map_err(|_| cancelled())?;
+                    match control.recv_blocking() {
+                        Ok("retry") => continue,
+                        Ok("skip") => {
+                            skipped += 1;
+                            continue 'items;
+                        }
+                        _ => return Err(cancelled()),
+                    }
+                }
+                Err(e) => return Err(io::Error::other(format!("{} · {e}", path.display()))),
+            }
+        };
         let verification = if across {
             op.verify_copy(&path, &mut || checkpoint(control))
         } else {
@@ -235,6 +259,7 @@ impl Browser {
             progress: "Waiting for disk…".into(),
             paused: false,
             conflict: false,
+            locked: false,
             all: false,
         });
         cx.background_executor()
@@ -261,9 +286,11 @@ impl Browser {
                         let jobs = &mut this.transfers;
                         let index = jobs.running.iter().position(|job| job.id == id).unwrap();
                         let job = &mut jobs.running[index];
+                        let locked = matches!(&event, Event::Locked(_));
                         match event {
                             Event::Progress(text) => job.progress = text,
-                            Event::Conflict(text) => {
+                            Event::Conflict(text) | Event::Locked(text) => {
+                                job.locked = locked;
                                 job.progress = text;
                                 job.conflict = true;
                                 // fixed: a later job can hold a disk that the first job is waiting for.
@@ -379,6 +406,8 @@ impl Transfers {
                 job.all = !job.all;
                 return true;
             }
+            "retry" if job.locked => "retry",
+            "skip" if job.locked => "skip",
             "skip" if job.conflict => {
                 if job.all {
                     "skip-all"
@@ -403,6 +432,7 @@ impl Transfers {
             _ => return false,
         };
         job.conflict = false;
+        job.locked = false;
         let _ = tx.try_send(action);
         true
     }
@@ -426,6 +456,48 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn locked_source_can_retry_or_skip() {
+        use std::os::windows::fs::OpenOptionsExt;
+        for choice in ["skip", "retry"] {
+            let root =
+                std::env::temp_dir().join(format!("bob-lock-{}-{choice}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            let folder = root.join("out");
+            fs::create_dir(&folder).unwrap();
+            let source = root.join("file");
+            fs::write(&source, "contents").unwrap();
+            let lock = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&source)
+                .unwrap();
+            let batch = Batch {
+                paths: vec![source],
+                folder: Some(folder.clone()),
+                cut: false,
+            };
+            let (tx, rx) = async_channel::unbounded();
+            let (reply, control) = async_channel::unbounded();
+            let worker = std::thread::spawn(move || run(batch, &tx, &control));
+            while let Ok(event) = rx.recv_blocking() {
+                if matches!(event, Event::Locked(_)) {
+                    break;
+                }
+            }
+            drop(lock);
+            if reply.send_blocking(choice).is_err() {
+                panic!("No lock event: {:?}", worker.join().unwrap())
+            }
+            assert_eq!(
+                worker.join().unwrap().unwrap(),
+                usize::from(choice == "skip")
+            );
+            assert_eq!(folder.join("file").exists(), choice == "retry");
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
     #[test]
     fn keep_both_applies_to_entire_batch() {
         let root = std::env::temp_dir().join(format!("bob-queue-{}", std::process::id()));

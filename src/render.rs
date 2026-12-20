@@ -599,6 +599,11 @@ impl Render for Browser {
                         .when(
                             self.transfers.foreground().is_some_and(|job| job.conflict),
                             |b| {
+                                if self.transfers.foreground().is_some_and(|job| job.locked) {
+                                    return b
+                                        .child(button("retry", "Retry", None))
+                                        .child(button("skip", "Skip", None));
+                                }
                                 b.child(button("skip", "Skip", None))
                                     .child(button("both", "Keep both", None))
                                     .child(button("replace", "Replace", None))

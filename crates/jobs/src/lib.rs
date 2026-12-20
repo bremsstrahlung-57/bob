@@ -338,7 +338,15 @@ fn copy_file(
     if let Some(error) = state.error {
         return Err(error);
     }
-    result.map_err(Into::into)
+    // fixed: CopyFileExW wraps Win32 sharing errors in an HRESULT.
+    result.map_err(|error| {
+        let code = error.code().0 as u32;
+        if code >> 16 == 0x8007 {
+            io::Error::from_raw_os_error((code & 0xffff) as i32)
+        } else {
+            error.into()
+        }
+    })
 }
 #[cfg(test)]
 mod crash;
