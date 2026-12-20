@@ -119,3 +119,40 @@ fn cross_volume() {
     deleted.undo().unwrap();
     assert_eq!(fs::read(&source).unwrap(), fs::read(&dest).unwrap());
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "uses Explorer on a disposable Windows scratch disk"]
+fn explorer_restore() {
+    assert_eq!(
+        std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+        Ok("github-hosted")
+    );
+    let root = PathBuf::from(std::env::var_os("BOB_SCRATCH").unwrap());
+    let file = root.join(format!("bob-restore-{}.txt", std::process::id()));
+    let bytes = b"Bob restore test";
+    use std::io::Write;
+    fs::File::create_new(&file)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
+    let receipt = recycle(&file).unwrap();
+    assert!(!file.exists());
+    let status=std::process::Command::new("pwsh").args(["-NoProfile","-Command",r#"
+        $ErrorActionPreference='Stop'
+        $bin=(New-Object -ComObject Shell.Application).NameSpace(10)
+        $matchesInBin=@($bin.Items() | Where-Object {
+            $_.ExtendedProperty("System.FileName") -eq $env:BOB_TEST_NAME
+        })
+        if ($matchesInBin.Count -ne 1){throw "Expected exactly one matching Recycle Bin item"}
+        $matchesInBin[0].InvokeVerb("undelete")
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath $env:BOB_TEST_PATH) -and $timer.Elapsed.TotalSeconds -lt 20){
+            Start-Sleep -Milliseconds 100
+        }
+        if (!(Test-Path -LiteralPath $env:BOB_TEST_PATH)){throw "Explorer failed to restore the item"}
+    "#]).env("BOB_TEST_PATH",&file).env("BOB_TEST_NAME",file.file_name().unwrap()).status().unwrap();
+    assert!(status.success());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    drop(receipt);
+}

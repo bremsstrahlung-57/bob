@@ -26,7 +26,8 @@ try {
     $crossFailed=$LASTEXITCODE
     if ($crossFailed) {Write-Warning "Cross-volume test failed. Continuing independent engine measurements."}
     if ($TransfersOnly){
-        if ($crossFailed){throw "Transfer test failed"}
+        cargo test --locked --release -p bob-jobs -- --exact crash::explorer_restore --ignored --nocapture
+        if ($LASTEXITCODE -or $crossFailed){throw "Transfer test failed"}
         return
     }
     $defender=if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) {Get-MpComputerStatus -ErrorAction SilentlyContinue}
