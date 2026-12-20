@@ -38,7 +38,7 @@ public static class SelectionProbe {
             throw new Exception("Key dispatch failed");
     }
 
-    public static string Measure(IntPtr window, int samples) {
+    public static double[] Measure(IntPtr window, int samples) {
         BringWindowToTop(window);
         SetForegroundWindow(window);
         Thread.Sleep(500);
@@ -86,8 +86,7 @@ public static class SelectionProbe {
                 times[n]=timer.Elapsed.TotalMilliseconds;
                 Thread.Sleep(120);
             }
-            Array.Sort(times);
-            return $"samples={samples} pixels={changed} median_ms={times[(samples-1)/2]} p99_ms={times[(int)Math.Ceiling(samples*0.99)-1]} max_ms={times[samples-1]}";
+            return times;
         } finally {
             SelectObject(dc,old);
             DeleteObject(bitmap);

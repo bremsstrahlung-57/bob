@@ -14,10 +14,19 @@ foreach ($direction in 'ExplorerToBob','BobToExplorer') {
             New-Item -ItemType Directory -Path $destination | Out-Null
             [IO.File]::WriteAllText($path,$name)
             if ($direction -eq 'ExplorerToBob') {
-                $shell.NameSpace($Root).ParseName($name).InvokeVerb($action)
+                $folder=$shell.NameSpace($Root)
+                $selected=$folder.ParseName($name)
+                if (!$selected -or $selected.Path -ne $path){throw "Explorer does not see $path"}
+                $selected.InvokeVerb($action)
                 $timer=[Diagnostics.Stopwatch]::StartNew()
+                $nextAttempt=1500
                 do {
                     [Windows.Forms.Application]::DoEvents()
+                    if ($timer.ElapsedMilliseconds -ge $nextAttempt) {
+                        Write-Output "Waiting for Shell $action to publish CF_HDROP"
+                        $selected.InvokeVerb($action)
+                        $nextAttempt+=1500
+                    }
                     Start-Sleep -Milliseconds 50
                     $list=[Windows.Forms.Clipboard]::GetFileDropList()
                 } while ($path -notin $list -and $timer.Elapsed.TotalSeconds -lt 5)

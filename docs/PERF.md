@@ -12,7 +12,7 @@ For each fixture and cache state alternate application order (forward then rever
 
 ## Display
 
-Build Bob with cargo build --locked --release -p bob. Compile tools/null.c with cl /O2 tools/null.c user32.lib gdi32.lib /link /subsystem:windows. Run tools/desktop.ps1 with -Folder, -Bob, -FilePilot and -NullApp pointing to the 10k fixture and executables. Alternate -Reverse each block. Remount or prime between programs using -Prepare. Keep geometry, focus and display identical.
+Build Bob with cargo build --locked --release -p bob. Compile tools/null.c with cl /O2 tools/null.c user32.lib gdi32.lib /link /subsystem:windows. Run tools/selection.ps1 with -Folder, -Bob, -FilePilot, -NullApp, -Vhdx and -Hz pointing to the 10k fixture, executables, dedicated disk and measured refresh rate. It alternates order, remounts before cold runs, primes each warm run, saves raw samples to selection-raw.csv and reports paired deltas. Use a fresh output directory. Keep geometry, focus and display identical.
 
 The native control flips pixels on WM_KEYDOWN. Measure all four using SelectionProbe, 100 alternating arrows per run, dispatch through 90% strip change, including GDI capture but excluding hardware input and scanout. Subtract the paired control median and nearest-rank p99 from each app's corresponding statistic. Report the floor, raw values and signed deltas for Bob, Explorer and File Pilot. Bob's median p99 delta must be strictly below File Pilot's and below 1000 / Hz ms in each cache state.
 

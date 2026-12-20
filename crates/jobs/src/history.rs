@@ -117,23 +117,38 @@ impl Operation {
             }
         }
         record(&self.log, if undo { "undo" } else { "redo" })?;
-        if !undo && let Some(old) = &self.replaced {
-            rename(&self.target, old)?;
+        let intent = recovery::Intent::begin(self.log.parent().unwrap(), &self.target)?;
+        if !undo
+            && let Some(old) = &self.replaced
+            && let Err(error) = rename(&self.target, old)
+        {
+            intent.finish()?;
+            return Err(error);
         }
         if let Err(error) = rename(from, to) {
             if !undo && let Some(old) = &self.replaced {
-                return Err(rollback(error, old, &self.target));
+                let error = rollback(error, old, &self.target);
+                if self.target.try_exists()? {
+                    intent.finish()?
+                }
+                return Err(error);
             }
+            intent.finish()?;
             return Err(error);
         }
         if undo
             && let Some(old) = &self.replaced
             && let Err(error) = rename(old, &self.target)
         {
-            return Err(rollback(error, to, from));
+            let error = rollback(error, to, from);
+            if self.target.try_exists()? {
+                intent.finish()?
+            }
+            return Err(error);
         }
         self.undone = undo;
-        record(&self.log, "complete")
+        record(&self.log, "complete")?;
+        intent.finish()
     }
 }
 pub fn transfer(
@@ -242,6 +257,10 @@ pub fn transfer(
         } else {
             error
         };
+        if cut && (replaced.is_none() || dest.try_exists()?) {
+            record(&log, "move not published")?;
+            intent.finish()?;
+        }
         return Err(io::Error::new(
             error.kind(),
             format!("{error}. Inspect {}", folder.display()),
