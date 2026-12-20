@@ -1,5 +1,5 @@
 # Only run on a disposable hosted runner. Never attach an existing disk.
-param([switch]$ShellOnly)
+param([switch]$ShellOnly,[switch]$TransfersOnly)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires a disposable Windows hosted runner'
@@ -25,6 +25,10 @@ try {
     cargo test --locked --release -p bob-jobs -- --exact crash::cross_volume --ignored --nocapture
     $crossFailed=$LASTEXITCODE
     if ($crossFailed) {Write-Warning "Cross-volume test failed. Continuing independent engine measurements."}
+    if ($TransfersOnly){
+        if ($crossFailed){throw "Transfer test failed"}
+        return
+    }
     $defender=if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) {Get-MpComputerStatus -ErrorAction SilentlyContinue}
     if ($defender.AntivirusEnabled) {
         if ($root -notin (Get-MpPreference).ExclusionPath) {

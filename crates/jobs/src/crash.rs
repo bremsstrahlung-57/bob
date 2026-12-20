@@ -105,7 +105,16 @@ fn cross_volume() {
     assert!(!dest.exists() && source.exists());
     copy.redo().unwrap();
     copy.verify_copy(&source, &mut || Ok(())).unwrap();
-    let mut deleted = recycle(&source).unwrap();
+    eprintln!("Verified cross-volume copy and history. Testing source recycling.");
+    let mut deleted = recycle(&source).unwrap_or_else(|error| {
+        let receipts = trash::os_limited::list()
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.name == "source")
+            .map(|item| item.original_parent)
+            .collect::<Vec<_>>();
+        panic!("Recycle failed for {source:?}, matching receipt locations {receipts:?}: {error}")
+    });
     assert!(!source.exists() && dest.exists());
     deleted.undo().unwrap();
     assert_eq!(fs::read(&source).unwrap(), fs::read(&dest).unwrap());

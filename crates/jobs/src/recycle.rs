@@ -5,9 +5,25 @@ fn identify(
     before: &[trash::TrashItem],
     after: Vec<trash::TrashItem>,
 ) -> io::Result<trash::TrashItem> {
-    let mut new = after
-        .into_iter()
-        .filter(|item| item.original_path() == path && !before.contains(item));
+    let mut new = after.into_iter().filter(|item| {
+        if before.contains(item) {
+            return false;
+        }
+        if item.original_path() == path {
+            return true;
+        }
+        // fixed: Shell expands short directory aliases such as RUNNER~1.
+        cfg!(windows)
+            && path.file_name() == Some(item.name.as_os_str())
+            && path
+                .parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .is_some_and(|parent| {
+                    item.original_parent
+                        .canonicalize()
+                        .is_ok_and(|other| other == parent)
+                })
+    });
     match (new.next(), new.next()) {
         (Some(item), None) => Ok(item),
         _ => Err(io::Error::other(

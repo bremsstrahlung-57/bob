@@ -18,6 +18,9 @@ thread_local! {
 pub struct Win32;
 impl Backend for Win32 {
     fn visit(&self, folder: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
+        if let Some(result) = small_directory(folder, emit) {
+            return result;
+        }
         let Ok(file) = std::fs::OpenOptions::new()
             .access_mode(FILE_LIST_DIRECTORY.0)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
@@ -82,24 +85,13 @@ fn enumerate(
                 )
             };
             if units != [46] && units != [46, 46] {
-                let raw = OsString::from_wide(units);
-                let name = raw.to_string_lossy().into_owned();
-                let path = folder.join(raw);
-                let attributes = data.FileAttributes;
-                let dir = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
-                let link = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
-                let ticks = data.LastWriteTime as u64;
-                if !emit(Entry {
-                    key: name.to_lowercase(),
-                    hidden: name.starts_with('.') || attributes & FILE_ATTRIBUTE_HIDDEN.0 != 0,
-                    name,
-                    dir: if link { path.is_dir() } else { dir },
-                    path,
-                    bytes: (!dir && !link).then_some(data.EndOfFile as u64),
-                    modified: (UNIX_EPOCH - Duration::from_secs(11_644_473_600)).checked_add(
-                        Duration::new(ticks / 10_000_000, (ticks % 10_000_000) as u32 * 100),
-                    ),
-                }) {
+                if !emit(entry(
+                    folder,
+                    units,
+                    data.FileAttributes,
+                    data.LastWriteTime as u64,
+                    data.EndOfFile as u64,
+                )) {
                     return Ok(());
                 }
             }
@@ -114,4 +106,94 @@ fn enumerate(
         }
         size = (size * 2).min(65536);
     }
+}
+fn entry(folder: &Path, units: &[u16], attributes: u32, ticks: u64, size: u64) -> Entry {
+    let (name, path) = match String::from_utf16(units) {
+        Ok(name) => {
+            let path = folder.join(&name);
+            (name, path)
+        }
+        Err(_) => {
+            let raw = OsString::from_wide(units);
+            (raw.to_string_lossy().into_owned(), folder.join(raw))
+        }
+    };
+
+    let dir = attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+    let link = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
+
+    Entry {
+        key: name.to_lowercase(),
+        hidden: name.starts_with('.') || attributes & FILE_ATTRIBUTE_HIDDEN.0 != 0,
+        name,
+        dir: if link { path.is_dir() } else { dir },
+        path,
+        bytes: (!dir && !link).then_some(size),
+        modified: (UNIX_EPOCH - Duration::from_secs(11_644_473_600)).checked_add(Duration::new(
+            ticks / 10_000_000,
+            (ticks % 10_000_000) as u32 * 100,
+        )),
+    }
+}
+
+fn small_directory(folder: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> Option<io::Result<()>> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    if !folder.is_absolute() {
+        return None;
+    }
+    let mut pattern: Vec<u16> = folder.as_os_str().encode_wide().collect();
+    if pattern.contains(&0) || pattern.len() > 245 {
+        return None;
+    }
+    if !matches!(pattern.last(), Some(47 | 92)) {
+        pattern.push(92)
+    }
+    pattern.extend([42, 0]);
+    let mut data = WIN32_FIND_DATAW::default();
+    // FindFirst includes the first record in the open. Keep the prefix private until EOF.
+    let handle = unsafe {
+        FindFirstFileExW(
+            PCWSTR(pattern.as_ptr()),
+            FindExInfoBasic,
+            (&raw mut data).cast(),
+            FindExSearchNameMatch,
+            None,
+            FIND_FIRST_EX_FLAGS(0),
+        )
+    }
+    .ok()?;
+    let mut rows = Vec::new();
+    let finished = loop {
+        let len = data
+            .cFileName
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(data.cFileName.len());
+        let units = &data.cFileName[..len];
+        if units != [46] && units != [46, 46] {
+            if rows.len() == 128 {
+                break false;
+            }
+            let time = data.ftLastWriteTime;
+            let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+            let size = (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow);
+            rows.push(entry(folder, units, data.dwFileAttributes, ticks, size));
+        }
+        if let Err(error) = unsafe { FindNextFileW(handle, &mut data) } {
+            break error.code() == ERROR_NO_MORE_FILES.to_hresult();
+        }
+    };
+    unsafe {
+        let _ = FindClose(handle);
+    }
+    if !finished {
+        return None;
+    }
+    for row in rows {
+        if !emit(row) {
+            break;
+        }
+    }
+    Some(Ok(()))
 }
