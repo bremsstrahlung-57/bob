@@ -22,6 +22,27 @@ The [portable EXE](https://github.com/bremsstrahlung-57/bob/releases/download/v0
 
 Bob opens the current folder by default. Pass a path to open another folder, for example `bob.exe "D:\Projects"`. Install Git on your PATH to see repository status.
 
+### Package managers
+
+**macOS · Homebrew** — Install Bob from the project's own tap. macOS may block the app because it has not been notarized. Check for an existing `Bob.app` in Applications first.
+
+```sh
+brew install --cask bremsstrahlung-57/tap/bob-fm
+```
+
+**Windows · Scoop** — Add the project's bucket once, then install the portable build.
+
+```powershell
+scoop bucket add bob https://github.com/bremsstrahlung-57/homebrew-tap
+scoop install bob/bob-fm
+```
+
+Open **Bob** from **Scoop Apps** in Start or run `bob-fm` in a terminal.
+
+**Windows · WinGet** — [Microsoft is reviewing the submission](https://github.com/microsoft/winget-pkgs/pull/513085). Use the installer or Scoop while review is pending.
+
+The [package workflow](https://github.com/bremsstrahlung-57/homebrew-tap/actions/workflows/packages.yml) checks for new public releases every six hours.
+
 ## Performance
 
 On an **Intel Core i5-8265U** running Windows 11, a single release run with one million generated entries showed 512 rows after **29.28 ms** and all rows after **1.66 s**. This measured application state with generated names. It excluded disk enumeration and screen presentation.
@@ -102,3 +123,7 @@ cargo build --locked --release
 ```
 
 The installer appears in `target/release` with a filename ending in `-setup.exe`.
+
+## License
+
+Bob is licensed under the [Apache License 2.0](LICENSE).
