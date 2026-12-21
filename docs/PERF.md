@@ -1,6 +1,6 @@
 # M1 performance protocol
 
-**M1 remains open.** The million-row storage and filter measurements met their numerical targets. Idle CPU failed. Selection, scroll and copy comparisons are incomplete. All previous debug, dev and test-profile numbers (including the hosted and simulated million-row window tests, idle control and selection probe) are non-evidence. The earlier single release runs also lacked controls. Supersede them only with the following measurements. Do not infer a pass from a missing sample.
+**M1 remains open.** The million-row storage and filter measurements met their numerical targets. Small-folder enumeration and idle CPU failed. Selection, scroll and copy comparisons are incomplete. All previous debug, dev and test-profile numbers (including the hosted and simulated million-row window tests, idle control and selection probe) are non-evidence. The earlier single release runs also lacked controls. Supersede them only with the following measurements. Do not infer a pass from a missing sample.
 
 ## Run conditions
 
@@ -65,6 +65,27 @@ Cells show median (IQR width) in milliseconds except byte counts. The first tabl
 | 1,000,000 | warm | win32 | 728.90 (7.79) | 242.31 (4.95) | 20.89 (0.17) | 993.98 (6.66) | 1.73 (0.04) | 216 | 64 | 80 |
 
 At 1M the model used 64 bytes per entry plus 16 bytes for the two indexes, down from 216 bytes for the input rows. At 100k the combined figure exceeded 80 bytes by one byte. The 1M search found all 10,000 matches. The strict small-folder comparison missed at one cold entry and ten warm entries, each by 0.00045 ms.
+
+## Small-directory rerun, 21 December 2026
+
+After moving the short search pattern to the stack, the [small-folder workflow at fc465f9](https://github.com/bremsstrahlung-57/bob/actions/runs/50752464113/job/156612293733) collected 360 valid release samples on an Intel Xeon 6973P-C runner with four logical processors. It verified the same fixture exclusion and used the same alternating order and cold-remount protocol. Compare columns within each row. The previous runner used another CPU.
+
+| Entries | Cache | std (ms) | Win32 (ms) |
+|---:|---|---:|---:|
+| 1 | cold | 0.09410 (0.01377) | 0.09285 (0.01185) |
+| 1 | warm | 0.06320 (0.00385) | 0.06425 (0.00325) |
+| 10 | cold | 0.52180 (0.14750) | 0.56035 (0.14983) |
+| 10 | warm | 0.08585 (0.00912) | 0.08560 (0.00978) |
+| 100 | cold | 1.10950 (0.10918) | 1.09500 (0.08163) |
+| 100 | warm | 0.15550 (0.02700) | 0.14590 (0.00557) |
+
+The no-slower gate failed at one warm entry by 1.05 microseconds and ten cold entries by 38.55 microseconds. The comparison uses medians with no tolerance. The IQR widths describe variability and do not change the acceptance rule.
+
+## Display measurement limitations
+
+The [hosted display check](https://github.com/bremsstrahlung-57/bob/actions/runs/50752469979/job/156612309907) reported no measurable refresh rate. The local calibration lost focus. Neither provides a valid floor. There is no passing latency or scroll result.
+
+Use tools/scroll.ps1 -PresentMon PATH -ProcessId PID -Csv OUTPUT -Hz HZ on an interactive desktop with the [PresentMon console application](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md). Start at the first row of the 10k fixture. Focus the list and leave the pointer over it. The probe sends wheel input throughout the timed capture. Use -ReadOnly instead of -PresentMon to analyze an existing trace, with -SwapChain ADDRESS if needed. Check that scrolling continued throughout and reject stationary captures. The script reports displayed frame durations, dropped frames and over-budget counts. Its aggregation was checked with synthetic CSV data only.
 
 ## Window interaction and idle
 
