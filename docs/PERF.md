@@ -1,6 +1,6 @@
 # M1 performance protocol
 
-**No gate has passed under this protocol yet.** All previous debug, dev and test-profile numbers (including the hosted and simulated million-row window tests, idle control and selection probe) are non-evidence. The earlier single release runs also lacked controls. Supersede them only with the following measurements. Do not infer a pass from a missing sample.
+**M1 remains open.** The million-row storage and filter measurements met their numerical targets. Idle CPU failed. Selection, scroll and copy comparisons are incomplete. All previous debug, dev and test-profile numbers (including the hosted and simulated million-row window tests, idle control and selection probe) are non-evidence. The earlier single release runs also lacked controls. Supersede them only with the following measurements. Do not infer a pass from a missing sample.
 
 ## Run conditions
 
@@ -28,4 +28,51 @@ Set BOB_TRACE=1 and redirect stderr. After settling, capture 30 seconds without 
 
 Build bob-bench with cargo build --locked --release -p bob-bench. On the mounted disk run target/release/bob-bench.exe prepare S:\bob-bench-fixtures once. Use tools/engine.ps1 -Vhdx D:\scratch.vhdx -Root S:\bob-bench-fixtures from the repository root in an elevated PowerShell session after verifying the exclusion. The script expects an exclusively owned, already mounted image. It writes engine-raw.csv and prints quartiles. Enumeration includes the legacy backend Entry allocations. Allocation measures packing those entries into pages. Sorting includes the unfiltered index and inverse positions. Total is the sum of these stages. Verification is outside timing. Capacity figures distinguish legacy rows, packed pages and pages with both indexes. They exclude allocator overhead.
 
-The benchmark copy of [File Pilot](https://filepilot.tech/download) was downloaded to target/FPilot-latest.exe and verified as version 0.8.5.0 with a valid Authenticode signature. The existing installation was left intact. Hyper-V access was denied, Defender exclusions were unreadable and PresentMon was absent from PATH. All controlled results remain pending. See [live and throughput tests](WINDOWS-TESTS.md).
+The benchmark copy of [File Pilot](https://filepilot.tech/download) was downloaded to target/FPilot-latest.exe and verified as version 0.8.5.0 with a valid Authenticode signature. The existing installation was left intact. Local Hyper-V access was denied, Defender exclusions were unreadable and PresentMon was absent from PATH. The native null window compiled, but the local probe lost foreground focus. No latency samples from it qualify. See [live and throughput tests](WINDOWS-TESTS.md).
+
+## Windows release measurements, 20 December 2026
+
+The [scratch run at bf2be53](https://github.com/bremsstrahlung-57/bob/actions/runs/50639205588/job/156255337944) used Windows Server 2025, AMD EPYC 7763, four logical processors and Rust 1.100.1. Both backends ran on the same dedicated 8 GiB NTFS VHDX. The job verified the temporary Defender exclusion for S:\bob-bench-fixtures and removed it in cleanup. The run alternated order over 30 blocks per cache state and size. All 840 samples were present. No other test ran concurrently on this VM. Physical host load was outside our control. Treat these as hosted measurements.
+
+Cells show median (IQR width) in milliseconds except byte counts. The first table times enumeration including entry creation. The second shows the remaining costs separately. Total is the median of per-run sums. The filter column measures collecting matches, excluding a subsequent sort and UI work. Byte figures round up reserved capacity per entry. The legacy column measures the input vector before packing. Both representations can coexist during the benchmark, so this is not a peak memory figure.
+
+| Entries | Cache | std (ms) | Win32 (ms) |
+|---:|---|---:|---:|
+| 1 | cold | 0.44655 (0.05982) | 0.44700 (0.03735) |
+| 1 | warm | 0.08570 (0.00640) | 0.08455 (0.00830) |
+| 10 | cold | 0.93050 (0.09502) | 0.92975 (0.12777) |
+| 10 | warm | 0.11780 (0.01710) | 0.11825 (0.00915) |
+| 100 | cold | 1.86160 (0.19855) | 1.84560 (0.21320) |
+| 100 | warm | 0.21755 (0.01298) | 0.19780 (0.00998) |
+| 1,000 | cold | 14.54 (1.94) | 10.04 (0.84) |
+| 1,000 | warm | 1.12 (0.05) | 0.97 (0.06) |
+| 10,000 | cold | 144.48 (7.99) | 28.49 (2.05) |
+| 10,000 | warm | 9.64 (0.23) | 7.14 (0.17) |
+| 100,000 | cold | 1449.46 (46.61) | 209.56 (14.94) |
+| 100,000 | warm | 99.23 (6.66) | 74.67 (5.02) |
+| 1,000,000 | cold | 13988.61 (319.14) | 2020.38 (53.62) |
+| 1,000,000 | warm | 980.96 (12.50) | 728.90 (7.79) |
+
+| Entries | Cache | Backend | Enumerate | Allocate | Sort | Total | Filter | Legacy B | Pages B | With indexes B |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100,000 | cold | std | 1449.46 (46.61) | 24.70 (0.75) | 2.27 (0.11) | 1476.55 (46.88) | 0.18 (0.03) | 244 | 63 | 81 |
+| 100,000 | cold | win32 | 209.56 (14.94) | 26.07 (1.43) | 2.37 (0.13) | 238.94 (15.58) | 0.19 (0.03) | 244 | 63 | 81 |
+| 100,000 | warm | std | 99.23 (6.66) | 25.00 (1.71) | 2.30 (0.17) | 127.12 (8.95) | 0.20 (0.04) | 244 | 63 | 81 |
+| 100,000 | warm | win32 | 74.67 (5.02) | 25.46 (1.80) | 2.32 (0.08) | 102.19 (7.80) | 0.20 (0.01) | 244 | 63 | 81 |
+| 1,000,000 | cold | std | 13988.61 (319.14) | 239.86 (8.57) | 20.91 (0.39) | 14249.10 (319.47) | 1.76 (0.10) | 216 | 64 | 80 |
+| 1,000,000 | cold | win32 | 2020.38 (53.62) | 239.77 (7.16) | 21.06 (0.49) | 2281.94 (59.31) | 1.75 (0.12) | 216 | 64 | 80 |
+| 1,000,000 | warm | std | 980.96 (12.50) | 241.17 (6.30) | 21.08 (0.35) | 1247.16 (15.29) | 1.77 (0.04) | 216 | 64 | 80 |
+| 1,000,000 | warm | win32 | 728.90 (7.79) | 242.31 (4.95) | 20.89 (0.17) | 993.98 (6.66) | 1.73 (0.04) | 216 | 64 | 80 |
+
+At 1M the model used 64 bytes per entry plus 16 bytes for the two indexes, down from 216 bytes for the input rows. At 100k the combined figure exceeded 80 bytes by one byte. The 1M search found all 10,000 matches. The strict small-folder comparison missed at one cold entry and ten warm entries, each by 0.00045 ms.
+
+## Window interaction and idle
+
+The [release window test at f485275](https://github.com/bremsstrahlung-57/bob/actions/runs/50635760866/job/156244520667) verified that pressing Down during loading kept the same selection when sorting completed. These are individual functional diagnostics, excluded from selection latency comparisons.
+
+| Source | First visible rows | First update | Down selected | All rows visible |
+|---|---:|---:|---:|---:|
+| Generated 1M | 512 | 80.734 ms | 80.761 ms | 1.149 s |
+| Physical 1M | 1,024 | 285.077 ms | 285.106 ms | 1.694 s |
+
+The physical window reopened a previously scanned directory. The times end at application state, before screen presentation. The [idle traces](adr/0002-windows-idle.md) showed zero render spans but measurable CPU in every state. The [UI Automation check](adr/0007-windows-accessibility.md) found no list items.

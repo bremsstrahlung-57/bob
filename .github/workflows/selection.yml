@@ -1,0 +1,42 @@
+name: Windows selection benchmark
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  selection:
+    runs-on: windows-latest
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the display and File Pilot release
+        run: |
+          $screens=Get-CimInstance Win32_VideoController
+          $screens | Select-Object Name,CurrentRefreshRate,CurrentHorizontalResolution,CurrentVerticalResolution
+          if (!($screens | Where-Object CurrentRefreshRate -gt 1)) {throw "No display with a measurable refresh rate"}
+          New-Item -ItemType Directory -Force target | Out-Null
+          Invoke-WebRequest https://filepilot.tech/download/latest -OutFile target/FPilot.exe
+          if ((Get-FileHash target/FPilot.exe).Hash -ne 'AB5E7BBFA50872225F24856697EF7341A58E51A5E521435BA0DFEEB8AB3B2676') {throw "File Pilot release changed"}
+          if ((Get-AuthenticodeSignature target/FPilot.exe).Status -ne 'Valid') {throw "File Pilot signature verification failed"}
+          (Get-Item target/FPilot.exe).VersionInfo.FileVersion
+      - name: Compile and check the calibration window
+        run: |
+          $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          New-Item -ItemType Directory target/release -Force | Out-Null
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -no_logo"
+          cl /nologo /O2 tools\null.c user32.lib gdi32.lib /Fo:target\release\null.obj /Fe:target\release\null.exe /link /subsystem:windows
+          if ($LASTEXITCODE) {throw "Calibration build failed"}
+          Add-Type -Path tools/SelectionProbe.cs
+          $app=Start-Process target/release/null.exe -PassThru
+          try {
+            $null=$app.WaitForInputIdle(5000)
+            $app.Refresh()
+            $null=[SelectionProbe]::Measure($app.MainWindowHandle,10)
+          } finally {if (!$app.HasExited){$null=$app.CloseMainWindow()}}
+      - run: cargo build --locked --release -p bob -p bob-bench
+      - run: ./tools/scratch.ps1 -Selection
+      - name: Preserve raw data
+        if: always()
+        run: if (Test-Path selection-raw.csv) {Get-Content selection-raw.csv}

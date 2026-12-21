@@ -1,5 +1,5 @@
 # Only run on a disposable hosted runner. Never attach an existing disk.
-param([switch]$ShellOnly,[switch]$TransfersOnly,[switch]$SmallOnly)
+param([switch]$ShellOnly,[switch]$TransfersOnly,[switch]$SmallOnly,[switch]$Selection)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires a disposable Windows hosted runner'
@@ -43,9 +43,16 @@ try {
     }
     $sizes=1,10,100,1000,10000,100000,1000000
     if ($SmallOnly){$sizes=1,10,100}
+    if ($Selection){$sizes=10000}
     & target/release/bob-bench.exe prepare $root $sizes[-1]
     if ($LASTEXITCODE) {throw 'Could not prepare fixtures'}
-    & "$PSScriptRoot/engine.ps1" -Root $root -Vhdx $disk -Hosted | Format-Table -AutoSize
+    if ($Selection){
+        $hz=(Get-CimInstance Win32_VideoController | Where-Object CurrentRefreshRate -gt 1 | Select-Object -First 1).CurrentRefreshRate
+        if (!$hz){throw "No display with a measurable refresh rate"}
+        & "$PSScriptRoot/selection.ps1" -Vhdx $disk -Folder "$root\flat-10000" -Bob (Resolve-Path target/release/bob.exe).Path -FilePilot (Resolve-Path target/FPilot.exe).Path -NullApp (Resolve-Path target/release/null.exe).Path -Hz $hz | Format-Table -AutoSize
+        return
+    }
+    & "$PSScriptRoot/engine.ps1" -Root $root -Vhdx $disk -Sizes $sizes -Hosted | Format-Table -AutoSize
     if ($crossFailed) {throw "Cross-volume test failed"}
 } finally {
     if ($added) {Remove-MpPreference -ExclusionPath $root}
