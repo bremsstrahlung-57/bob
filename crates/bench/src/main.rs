@@ -182,8 +182,14 @@ fn main() -> io::Result<()> {
         }
         Some("prepare") => {
             let path = PathBuf::from(args.next().expect("new fixture root"));
+            let limit = args.next().map_or(1_000_000, |arg| {
+                arg.to_str().unwrap().parse().expect("maximum folder size")
+            });
             fs::create_dir(&path)?;
             for count in [1, 10, 100, 1000, 10000, 100000, 1000000] {
+                if count > limit {
+                    break;
+                }
                 populate(&path, count)?;
             }
             return Ok(());

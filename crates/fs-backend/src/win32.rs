@@ -142,14 +142,20 @@ fn small_directory(folder: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> Option
     if !folder.is_absolute() {
         return None;
     }
-    let mut pattern: Vec<u16> = folder.as_os_str().encode_wide().collect();
-    if pattern.contains(&0) || pattern.len() > 245 {
-        return None;
+    let mut pattern = [0u16; 248];
+    let mut end = 0;
+    for unit in folder.as_os_str().encode_wide() {
+        if end == 245 || unit == 0 {
+            return None;
+        }
+        pattern[end] = unit;
+        end += 1;
     }
-    if !matches!(pattern.last(), Some(47 | 92)) {
-        pattern.push(92)
+    if !matches!(pattern[end - 1], 47 | 92) {
+        pattern[end] = 92;
+        end += 1;
     }
-    pattern.extend([42, 0]);
+    pattern[end] = 42;
     let mut data = WIN32_FIND_DATAW::default();
     // FindFirst includes the first record in the open. Keep the prefix private until EOF.
     let handle = unsafe {

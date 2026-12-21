@@ -1,5 +1,5 @@
 # Only run on a disposable hosted runner. Never attach an existing disk.
-param([switch]$ShellOnly,[switch]$TransfersOnly)
+param([switch]$ShellOnly,[switch]$TransfersOnly,[switch]$SmallOnly)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires a disposable Windows hosted runner'
@@ -41,7 +41,9 @@ try {
     } else {
         Write-Output 'Diagnostic only. Defender is absent or disabled on this runner.'
     }
-    & target/release/bob-bench.exe prepare $root
+    $sizes=1,10,100,1000,10000,100000,1000000
+    if ($SmallOnly){$sizes=1,10,100}
+    & target/release/bob-bench.exe prepare $root $sizes[-1]
     if ($LASTEXITCODE) {throw 'Could not prepare fixtures'}
     & "$PSScriptRoot/engine.ps1" -Root $root -Vhdx $disk -Hosted | Format-Table -AutoSize
     if ($crossFailed) {throw "Cross-volume test failed"}

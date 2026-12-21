@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Root,
     [string]$Bench = "$PSScriptRoot/../target/release/bob-bench.exe",
     [int]$Runs=30,
+    [int[]]$Sizes=@(1,10,100,1000,10000,100000,1000000),
     [switch]$Hosted
 )
 $ErrorActionPreference='Stop'
@@ -18,7 +19,7 @@ function Assert-FixtureVolume {
 }
 Assert-FixtureVolume
 if (Test-Path engine-raw.csv) {throw "Use a fresh output directory"}
-$results=foreach ($size in 1,10,100,1000,10000,100000,1000000) {
+$results=foreach ($size in $Sizes) {
     $folder=Join-Path $Root "flat-$size"
     foreach ($cache in 'cold','warm') {
         for ($run=0;$run -lt $Runs;$run++) {

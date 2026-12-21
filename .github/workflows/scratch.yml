@@ -2,6 +2,9 @@ name: Windows scratch volume
 on:
   workflow_dispatch:
     inputs:
+      smallOnly:
+        type: boolean
+        default: false
       transfersOnly:
         type: boolean
         default: false
@@ -23,7 +26,7 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber,TotalVisibleMemorySize
           rustc -V
       - name: Cross-volume transfer and cold and warm engine measurements
-        run: ./tools/scratch.ps1 -TransfersOnly:$${{ inputs.transfersOnly }}
+        run: ./tools/scratch.ps1 -SmallOnly:$${{ inputs.smallOnly }} -TransfersOnly:$${{ inputs.transfersOnly }}
       - name: Print raw samples
         if: always()
         run: if (Test-Path engine-raw.csv) {Get-Content engine-raw.csv}
