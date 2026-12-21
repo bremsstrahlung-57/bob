@@ -1,6 +1,6 @@
 # Scope
 
-Priority within a milestone follows this list. M0 covers measurement and separation, M1 browsing and watching, M2 file jobs and clipboard. Other items remain on the roadmap.
+This is a historical design checklist. It mixes implemented features with unscheduled ideas. See the [beta feature list](../README.md#features) for current support and [measurements](PERF.md) for verified results.
 
 ## P0 · Daily use
 
@@ -12,7 +12,7 @@ Priority within a milestone follows this list. M0 covers measurement and separat
 - Optional default manager for Win+E and folder activation with uninstall restoring defaults. UNC and network paths, Unicode, IME and per-monitor DPI.
 - Single instance with bob --new-tab <path>. Cache folder sizes calculated in the background.
 
-## P1 · File Pilot parity
+## P1 · Unscheduled ideas
 
 - Split panes by dragging, copy to opposite pane, tree, Miller columns, columns view, grouping and sibling menus in breadcrumbs.
 - GoTo ranked by frequency and recency, bookmarks, history and session restore. Command palette, configurable keys and sequences. Typeahead, pattern and inverse selection.

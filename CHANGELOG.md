@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## [0.2.0-beta.1] — 2026-12-21
+
+Bob is now in beta. Expect bugs and back up important files before working with them.
+
+### Browsing
+
+- Store directory entries in compact pages, build paths on demand and sort row indexes in parallel.
+- Cancel outdated name filters in the background and reuse Windows directory buffers.
+
+### File operations
+
+- Recover interrupted replacements at startup, including replacements during undo and redo.
+- Offer Retry and Skip for locked copies. Recognize Recycle Bin entries when Windows expands a short folder name.
+- Schedule transfers by disk, copy batches of small files in parallel and request block cloning for eligible files on supported volumes.
+
+### Documentation and limitations
+
+- Add a Bob logo, release measurements and Windows recovery instructions.
+- Idle CPU remains above zero. The file list lacks Windows UI Automation support. Release input latency and scroll timing remain unverified.
+
 ## [0.2.0-alpha.2] — 2026-12-18
 
 This preview adds a transfer queue and session undo. Try it with disposable files first. Keep backups of important data.

@@ -1,31 +1,49 @@
-# Bob
+<p align="center"><img src="docs/bob.png" width="128" alt="Bob folder logo"></p>
+<h1 align="center">Bob</h1>
+<p align="center">A desktop file manager for Windows, Linux and macOS · <strong>v0.2.0-beta.1</strong></p>
+<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64.exe">Download for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.2.0-beta.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-See the [changelog](CHANGELOG.md) for version history and known limitations.
+> **Beta software.** Expect bugs. Back up important files before using Bob to move, replace or delete them.
 
-## Downloads
+## Features
 
-Download [Bob v0.2.0-alpha.2](https://github.com/bremsstrahlung-57/bob/releases/tag/v0.2.0-alpha.2) or choose another version on [GitHub Releases](https://github.com/bremsstrahlung-57/bob/releases). Preview versions are marked as pre-releases. Each download contains only the file manager.
+- Browse folders with automatic refresh. Large folders appear in batches so you can select files while the rest load.
+- Sort names naturally (`file2` before `file10`), filter the current folder by name and see Git status.
+- Copy, move and delete in the background. Track transfer progress, pause a copy or resolve conflicts with Skip, Keep Both or Replace.
+- Undo and redo transfers during the current session. On Windows, use the Recycle Bin, exchange copied or cut files with Explorer and work with long paths.
 
-| Platform | Download | How to start |
-| --- | --- | --- |
-| Windows x64 | `windows-x86_64.exe` | Run the downloaded executable. It has no publisher signature. |
-| Linux x64 | `linux-x86_64.tar.gz` | Extract the archive and run `./bob`. Built on Ubuntu 24.04. |
-| macOS Apple Silicon | `macos-arm64.zip` | Extract the ZIP and open Bob.app. |
-| macOS Intel | `macos-x86_64.zip` | Extract the ZIP and open Bob.app. |
+## Get started
 
-The macOS apps have ad hoc signatures and no Apple notarization. Your OS may block these downloads. Compare the file's SHA-256 digest with `SHA256SUMS.txt` in the same release using `Get-FileHash` on Windows, `sha256sum` on Linux or `shasum -a 256` on macOS.
+Download the Windows executable, extract the Linux archive and run `./bob`, or open the macOS app for your processor. The Windows binary is unsigned. The macOS builds are ad hoc signed and not notarized.
 
-A GPUI file manager for Windows, Linux and macOS. Bob opens the current directory by default. Pass a directory as the first argument to choose another location.
+Bob opens the current folder by default. Pass a path to open another folder, for example `bob.exe "D:\Projects"`. Install Git on your PATH to see repository status.
 
-## Run
+## Performance
 
-Use stable Rust with Cargo. Install Git on your PATH for repository status. Windows builds use the MSVC toolchain and Windows SDK. On macOS use Xcode with the Metal compiler. For Ubuntu see the desktop libraries in [.github/workflows/desktop.yml](.github/workflows/desktop.yml).
+On an **Intel Core i5-8265U** running Windows 11, a single release run with one million generated entries showed 512 rows after **29.28 ms** and all rows after **1.66 s**. This measured application state with generated names. It excluded disk enumeration and screen presentation.
 
-```sh
-cargo run --locked --release -- .
-```
+With **one million real files** on an AMD EPYC 7763 Windows runner, the Win32 backend produced these medians across 30 runs per cache state.
 
-## Browse
+| Operation | Cold | Warm |
+| --- | ---: | ---: |
+| Scan, allocate and sort | 2.28 s | 994 ms |
+| Filter by name | 1.75 ms | 1.73 ms |
+
+The model used **80 bytes per entry** including both indexes on this fixture. See [measurements and methodology](docs/PERF.md) for the sizes, timing ranges and limitations.
+
+## Known Issues
+
+- Idle CPU use is above zero, including when minimized. Windows UI Automation cannot access the file list.
+- Release input latency relative to Explorer and File Pilot has not been measured. Scroll timing is also unverified.
+- Cold runs dismounted and remounted a dedicated NTFS VHDX before each sample. The host disk cache may still have held data.
+- Replacing a file takes two renames. After an interruption, check both the destination and [recovery history](docs/adr/0006-jobs.md). Undo history ends when Bob exits.
+
+## Not Planned Yet
+
+Tabs, split panes, a dedicated preview pane, global indexed search, archive browsing, network and cloud integration, and plugins.
+
+<details>
+<summary>Browsing and keyboard shortcuts</summary>
 
 Double-click a folder to enter it or a file to open it with the system default app. Click a parent folder in the path bar to jump there. Click the current folder name to type a path. The copy icon copies the selected paths, or the current folder path when nothing is selected.
 
@@ -59,31 +77,12 @@ Large folders appear in batches. You can select entries before the scan finishes
 
 On macOS you can also use Command in place of Ctrl.
 
-## Git
+</details>
 
-The footer shows the branch and deletion count. **Changes** filters the current folder to existing entries with changes. **Repo root** opens the top of the working tree. A folder combines the status of entries below it. Partial means both staged and unstaged edits. Mixed means several statuses. Renames appear as a deletion and an addition. Bob only reads Git status. Refresh after changes from another program.
+## Build from source
 
-## File operations
-
-Paste and Delete enter a queue in the current window. Pause, resume or cancel the running copy. Progress includes the current file's speed and estimated time left. Choose Replace, Skip or Keep both when a name exists. Apply to all repeats the choice for that batch. Replacing a folder replaces its entire contents.
-
-Bob copies into a temporary folder before publishing the result. Copies stop at symbolic links, Windows reparse points and special files. A cross-volume move copies first, checks ordinary file contents, then sends the source to Trash. On failure, check both locations and Trash before retrying. Earlier completed items remain in place.
-
-Undo and redo work per completed item in the current session. For a cross-volume move, undo the recycling first and the copy next. On macOS restore deleted items from Trash. Enable Hidden to inspect recovery files. Keep `.bob-history-*` folders and `.bob-trash-*.log` files while you need history. Replaced items and undone copies can take up disk space. Bob does not automatically recover interrupted operations after restart. See [recovery notes](docs/adr/0006-jobs.md).
-
-## Checks
+Use stable Rust with Cargo. Install Git on your PATH for repository status. Windows builds use the MSVC toolchain and Windows SDK. On macOS use Xcode with the Metal compiler. For Ubuntu see the desktop libraries in [.github/workflows/desktop.yml](.github/workflows/desktop.yml).
 
 ```sh
-cargo test --workspace --locked
-cargo test --locked large_folder -- --ignored --nocapture
+cargo run --locked --release -- .
 ```
-
-The second command creates 10,000 temporary files and measures one directory scan with sorting and one name filter. It excludes file creation, rendering and Git. Use the same build profile, machine and directory contents when comparing runs.
-
-On Windows, `cargo test --locked wheel_in_window -- --ignored` opens a temporary GPUI window to test wheel input.
-
-## Versioning
-
-Pushing a version tag starts [Publish Bob](.github/workflows/release.yml). The workflow checks the tagged version and changelog, then publishes only after every platform build succeeds. Tags with a pre-release suffix produce GitHub pre-releases. To publish an existing tag without moving it, run Publish Bob manually from the default branch and enter the tag. The workflow does not overwrite existing releases.
-
-All packages inherit the version in the root Cargo.toml under `[workspace.package]`. Record changes under Unreleased in [CHANGELOG.md](CHANGELOG.md). For each release, move those notes to a dated version heading, update the workspace version and regenerate Cargo.lock with Cargo. The workspace tests check that the current version has a changelog entry. Git version tags use the form `vMAJOR.MINOR.PATCH`, with a suffix such as `-alpha.1` for previews.

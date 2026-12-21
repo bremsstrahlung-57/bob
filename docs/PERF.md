@@ -87,6 +87,10 @@ The [hosted display check](https://github.com/bremsstrahlung-57/bob/actions/runs
 
 Use tools/scroll.ps1 -PresentMon PATH -ProcessId PID -Csv OUTPUT -Hz HZ on an interactive desktop with the [PresentMon console application](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md). Start at the first row of the 10k fixture. Focus the list and leave the pointer over it. The probe sends wheel input throughout the timed capture. Use -ReadOnly instead of -PresentMon to analyze an existing trace, with -SwapChain ADDRESS if needed. Check that scrolling continued throughout and reject stationary captures. The script reports displayed frame durations, dropped frames and over-budget counts. Its aggregation was checked with synthetic CSV data only.
 
+## Local Windows interaction
+
+On 20 December 2026, a Windows 11 machine with an Intel Core i5-8265U ran the optimized release build of million_in_window. In one run with one million generated names, 512 rows appeared at 29.2762 ms, Down selected a row at 29.3065 ms and all rows appeared at 1.655424 s. This is a single application-state observation. It excludes physical directory enumeration and display latency. The hosted disk measurements above were made on different machines.
+
 ## Window interaction and idle
 
 The [release window test at f485275](https://github.com/bremsstrahlung-57/bob/actions/runs/50635760866/job/156244520667) verified that pressing Down during loading kept the same selection when sorting completed. These are individual functional diagnostics, excluded from selection latency comparisons.

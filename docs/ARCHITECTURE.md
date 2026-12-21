@@ -1,10 +1,8 @@
 # Bob
 
-## Baseline at cb47050
+## Beta architecture
 
-The executable owns the GPUI window. Browser::visit resets the query, then reload starts independent directory and Git tasks. Each completion checks the navigation generation. The scan gathers metadata, builds lowercase keys and sorts the entire folder before publishing. Browser::filter builds visible indices and sorts on the window thread. The virtual list builds only visible rows. Selection refers to visible positions, so reorder translates positions back to row indices first.
-
-The current model cannot show the first row before a scan finishes. Filtering, select-all, properties and some process launches can stall the UI. Startup reads the working directory. A one-shot timer hides the zoom picker. No watcher exists. Copy writes directly to the destination and can leave partial output. A busy flag serializes operations. Clipboard paths for paste live in Browser.
+The Bob executable owns the GPUI window. The file list receives immutable pages while the folder is being scanned. Filtering and sorting run in the background. Selection follows stable row indexes within each scan. See [the release measurements](PERF.md) for observed performance and idle CPU use.
 
 ## Boundaries
 
@@ -14,22 +12,18 @@ Keep the bob executable as the UI package. Extract existing code into workspace 
 | --- | --- |
 | core | Plain entry and repository data, paths and shared contracts |
 | fs-backend | Enumeration, metadata, platform adapters and test doubles |
-| model | Ordering and filtering, later column storage, interned names, natural keys and incremental grouping |
+| model | Compact pages, cached natural keys, filtering and index sorting |
 | watch | Native events, rename pairing, coalescing and recovery on overflow |
 | jobs | Transfer, conflicts, progress, recovery, undo and redo |
 | shell-integration | Native menus, icons, and clipboard |
 | ui | Input, layout, selection, immutable view data and presentation |
-| index, vfs, preview, commands, session | Future search, virtual namespaces, inspection, actions and persistent state |
+| index, vfs, preview, commands, session | Unscheduled design ideas only |
 
 ## Engine and jobs
 
-M1 moves ownership to engine threads. Subscribe before scanning. Send bounded batches tagged with folder generation, reconcile changes during enumeration and rescan on loss. Publish immutable snapshots with stable identifiers. Discard stale results and retire large buffers off the window thread. Wake on messages or OS events only. Compare equivalent metadata work before choosing platform APIs. Linux getdents/statx cannot serve as a macOS implementation.
+Bob subscribes to folder changes before scanning. It discards stale results after navigation and requests a rescan after a watcher overflow. The Windows event loop still wakes while idle.
 
 Each browser window owns a queue and session history. A worker runs a batch and sends progress, conflicts, history entries and completion through a bounded channel. The worker sleeps while paused or waiting for a conflict decision. The jobs crate owns filesystem changes and recycling without GPUI types. Windows shell integration exchanges CF_HDROP paths and Preferred DropEffect. See [transfer decisions and recovery](adr/0006-jobs.md).
-
-## Proposed M3 after M2 verification
-
-Start with tabs and reopen closed tab. Give each tab independent navigation, selection and watch state. Keep jobs alive when a tab closes. Test closing a tab during a scan, a conflict and a paused copy. Next add cancellable recursive search with flattened results and a spacebar inspector that reads only the selected file on a worker. Measure input latency during search on the existing fixtures before adding a global index.
 
 ## Toolkit review
 
