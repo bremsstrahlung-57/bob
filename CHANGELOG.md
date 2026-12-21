@@ -22,6 +22,10 @@ Bob is now in beta. Expect bugs and back up important files before working with 
 - Add a Bob logo, release measurements and Windows recovery instructions.
 - Idle CPU remains above zero. The file list lacks Windows UI Automation support. Release input latency and scroll timing remain unverified.
 
+### Windows packaging update
+
+- Install Bob for your account with a Start menu shortcut and an optional desktop shortcut. The installer and app use the Bob logo. Remove Bob from Installed apps in Settings.
+
 ## [0.2.0-alpha.2] — 2026-12-18
 
 This preview adds a transfer queue and session undo. Try it with disposable files first. Keep backups of important data.

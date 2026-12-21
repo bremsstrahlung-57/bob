@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/bob.png" width="128" alt="Bob folder logo"></p>
 <h1 align="center">Bob</h1>
 <p align="center">A desktop file manager for Windows, Linux and macOS · <strong>v0.2.0-beta.1</strong></p>
-<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64.exe">Download for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.2.0-beta.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64-setup.exe">Install for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.2.0-beta.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 > **Beta software.** Expect bugs. Back up important files before using Bob to move, replace or delete them.
 
@@ -14,7 +14,11 @@
 
 ## Get started
 
-Download the Windows executable, extract the Linux archive and run `./bob`, or open the macOS app for your processor. The Windows binary is unsigned. The macOS builds are ad hoc signed and not notarized.
+**Windows x64** — Run the [installer](https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64-setup.exe) for your account. Press the Windows key and type **Bob** to open your home folder. You can also choose a desktop shortcut during setup. To uninstall, open **Settings → Apps → Installed apps**.
+
+The [portable EXE](https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64.exe) runs without installation. Both Windows downloads are unsigned.
+
+**Linux and macOS** — Extract the Linux archive and run `./bob`, or open the macOS app for your processor. The macOS builds are ad hoc signed and not notarized.
 
 Bob opens the current folder by default. Pass a path to open another folder, for example `bob.exe "D:\Projects"`. Install Git on your PATH to see repository status.
 
@@ -86,3 +90,15 @@ Use stable Rust with Cargo. Install Git on your PATH for repository status. Wind
 ```sh
 cargo run --locked --release -- .
 ```
+
+### Build the Windows installer
+
+Install Inno Setup 6 for your account, then run these commands from the project folder in PowerShell.
+
+```powershell
+cargo build --locked --release
+./tools/windows-manifest.ps1 -Executable target/release/bob.exe
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DBobVersion=0.2.0-beta.1 tools/bob.iss
+```
+
+The installer appears in `target/release` with a filename ending in `-setup.exe`.
