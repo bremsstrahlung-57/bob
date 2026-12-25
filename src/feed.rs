@@ -48,6 +48,10 @@ fn read(backend: &dyn bob_fs_backend::Backend, folder: PathBuf, tx: async_channe
 
 impl Browser {
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.scan_folder(false, cx);
+    }
+
+    pub(super) fn scan_folder(&mut self, mut record_visit: bool, cx: &mut Context<Self>) {
         self.generation += 1;
         let id = self.generation;
         self.loading = true;
@@ -92,8 +96,15 @@ impl Browser {
                         }
                         match update {
                             Update::Snapshot(rows, done) => {
+                                if record_visit {
+                                    record_visit = false;
+                                    this.remember(this.folder.clone(), true, cx);
+                                }
                                 this.rows = rows;
                                 this.loading = !done;
+                                if this.mode == Mode::Go {
+                                    this.suggest(cx);
+                                }
                                 this.reorder(cx);
                             }
                             Update::Failed(error) => {

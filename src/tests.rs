@@ -367,6 +367,103 @@ fn zoom_stops_at_each_end() {
 #[cfg(windows)]
 #[test]
 #[ignore = "opens a GPUI window"]
+fn inline_in_window() {
+    use crate::Browser;
+    use gpui::{AppContext, Application, EntityInputHandler, Focusable};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let temp = Temp::new("inline");
+    fs::write(temp.0.join("other.txt"), "").unwrap();
+    let path = temp.0.clone();
+    let passed = Arc::new(AtomicBool::new(false));
+    let finished = passed.clone();
+    Application::new()
+        .with_assets(gpui_component_assets::Assets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            cx.open_window(Default::default(), move |w, cx| {
+                let browser = cx.new(|cx| {
+                    Browser::new(w, cx, path.clone(), path, bob_fs_backend::default_backend())
+                });
+                let view = browser.clone();
+                w.on_next_frame(move |w, cx| {
+                    view.update(cx, |this, cx| this.command("file", w, cx));
+                    w.on_next_frame(move |w, cx| {
+                        let mut ok = view.update(cx, |this, cx| {
+                            let field = this.input.read(cx);
+                            let mut ok =
+                                field.value() == "NewFile" && field.focus_handle(cx).is_focused(w);
+                            this.input.update(cx, |field, cx| {
+                                field.replace_text_in_range(None, "notes.txt", w, cx)
+                            });
+                            ok &= this.input.read(cx).value() == "notes.txt";
+                            this.command("escape", w, cx);
+                            ok &= !this.folder.join("notes.txt").exists()
+                                && !this.folder.join("NewFile").exists();
+                            for i in 0..12 {
+                                this.remember(this.folder.join(i.to_string()), false, cx);
+                            }
+                            this.remember(this.folder.join("5"), true, cx);
+                            ok &= this.prefs.recents.len() == 10
+                                && this.prefs.recents[0] == (this.folder.join("5"), true);
+                            this.command("folder", w, cx);
+                            ok
+                        });
+                        w.on_next_frame(move |w, cx| {
+                            view.update(cx, |this, cx| {
+                                ok &= this.input.read(cx).value() == "NewFolder";
+                                this.input.update(cx, |field, cx| {
+                                    field.replace_text_in_range(None, "photos", w, cx)
+                                });
+                                ok &= this.input.read(cx).value() == "photos";
+                                this.command("enter", w, cx);
+                            });
+                            let mut searching = false;
+                            w.observe(&view, cx, move |view, w, cx| {
+                                let b = view.read(cx);
+                                if b.busy || b.loading || b.ordering {
+                                    return;
+                                }
+                                if !searching {
+                                    ok &= b.folder.join("photos").is_dir()
+                                        && b.prefs.recents[0].0 == b.folder.join("5")
+                                        && b.visible.len() == 2;
+                                    searching = true;
+                                    view.update(cx, |this, cx| {
+                                        this.command("find", w, cx);
+                                        this.input
+                                            .update(cx, |field, cx| field.set_value("PHO", w, cx));
+                                    });
+                                } else if b.query == "pho" {
+                                    finished.store(
+                                        ok && b.visible.len() == 1
+                                            && b.rows.entry(b.visible[0]).name == "photos",
+                                        Ordering::Relaxed,
+                                    );
+                                    cx.quit();
+                                }
+                            })
+                            .detach();
+                        });
+                    });
+                });
+                cx.spawn(async move |cx| {
+                    gpui::Timer::after(std::time::Duration::from_secs(20)).await;
+                    _ = cx.update(|cx| cx.quit());
+                })
+                .detach();
+                cx.new(|cx| gpui_component::Root::new(browser, w, cx))
+            })
+            .unwrap();
+        });
+    assert!(passed.load(Ordering::Relaxed));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "opens a GPUI window"]
 fn wheel_in_window() {
     use crate::{Browser, views::Layout};
     use gpui::{AppContext, Application, ScrollDelta, ScrollWheelEvent, point, px};

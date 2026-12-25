@@ -120,6 +120,12 @@ fn context(folder: &Path, paths: &[PathBuf], owner: HWND) -> Result<IContextMenu
             let view: IShellView = dir.CreateViewObject(owner)?;
             return view.GetItemObject(SVGIO_BACKGROUND);
         }
+        shell_items(paths)?.BindToHandler(None, &BHID_SFUIObject)
+    }
+}
+
+fn shell_items(paths: &[PathBuf]) -> Result<IShellItemArray> {
+    unsafe {
         let mut lists = Vec::new();
         for path in paths {
             let mut pidl = std::ptr::null_mut();
@@ -127,8 +133,31 @@ fn context(folder: &Path, paths: &[PathBuf], owner: HWND) -> Result<IContextMenu
             lists.push(IdList(pidl));
         }
         let pointers = lists.iter().map(|p| p.0.cast_const()).collect::<Vec<_>>();
-        SHCreateShellItemArrayFromIDLists(&pointers)?.BindToHandler(None, &BHID_SFUIObject)
+        SHCreateShellItemArrayFromIDLists(&pointers)
     }
+}
+
+pub fn properties(paths: &[PathBuf]) -> Result<()> {
+    apartment(|| unsafe {
+        if let [path] = paths {
+            return SHObjectProperties(None, SHOP_FILEPATH, &HSTRING::from(path.as_os_str()), None)
+                .ok();
+        }
+        let data: windows::Win32::System::Com::IDataObject =
+            shell_items(paths)?.BindToHandler(None, &BHID_DataObject)?;
+        SHMultiFileProperties(&data, 0)
+    })
+}
+
+fn recycle_bin_id() -> Result<IdList> {
+    unsafe { SHGetKnownFolderIDList(&FOLDERID_RecycleBinFolder, 0, None).map(IdList) }
+}
+
+pub fn recycle_bin() -> Result<()> {
+    apartment(|| unsafe {
+        let bin = recycle_bin_id()?;
+        SHOpenFolderAndSelectItems(bin.0, None, 0)
+    })
 }
 
 unsafe extern "system" fn forward(
@@ -248,4 +277,46 @@ pub fn places() -> Vec<(String, PathBuf)> {
         Some((name.to_owned(), PathBuf::from(path)))
     })
     .collect()
+}
+
+#[test]
+#[ignore = "opens a native property sheet on an English Windows desktop"]
+fn native_property_sheet() {
+    let name = format!("bob-properties-{}.txt", std::process::id());
+    let path = std::env::temp_dir().join(&name);
+    std::fs::File::create_new(&path).unwrap();
+    let target = path.clone();
+    let worker = std::thread::spawn(move || properties(&[target]));
+    let title = HSTRING::from(format!("{name} Properties"));
+    let mut shown = false;
+    for _ in 0..80 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        unsafe {
+            if let Ok(hwnd) = FindWindowW(w!("#32770"), &title) {
+                shown = IsWindowVisible(hwnd).as_bool()
+                    && FindWindowExW(Some(hwnd), None, w!("SysTabControl32"), None).is_ok();
+                if !shown {
+                    continue;
+                }
+                PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap();
+                break;
+            }
+        }
+    }
+    if shown || worker.is_finished() {
+        worker.join().unwrap().unwrap();
+    }
+    std::fs::remove_file(path).unwrap();
+    assert!(shown);
+}
+
+#[test]
+fn recycle_bin_is_a_shell_folder() {
+    apartment(|| unsafe {
+        let id = recycle_bin_id()?;
+        let item: IShellItem = SHCreateItemFromIDList(id.0)?;
+        let _: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
+        Ok(())
+    })
+    .unwrap();
 }

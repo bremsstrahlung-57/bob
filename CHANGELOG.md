@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## [0.4.1] — 2026-12-25
+
+Bob 0.4.1 is a beta. Back up important files before moving, replacing or deleting them.
+
+### Browsing
+
+- Click the address bar or press Ctrl+L to edit the path in place. Type part of a name to see matching files and folders. Use the arrow keys to select, Tab to complete, Enter to open and Esc to cancel.
+- Reopen the last ten files and folders from Recents. Bob saves this history locally. Click × beside Recents to clear it.
+- Filter sidebar entries across collapsed sections. Use the bottom filter or Ctrl+F to narrow the current folder by name.
+- Create files and folders inline with NewFile or NewFolder selected. Type a name and press Enter to create the item or Esc to cancel.
+- The header takes up less space and uses icons for Settings, Filter and Refresh.
+
+### Windows
+
+- Properties now opens the native Windows property sheet for files and folders.
+- Open the Recycle Bin in Explorer from Places in the sidebar.
+
 ## [0.3.1] — 2026-12-25
 
 Bob 0.3.1 is a beta. Back up important files before moving, replacing or deleting them.

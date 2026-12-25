@@ -145,12 +145,14 @@ impl Browser {
                                     .child(name)
                             })
                             .on_click(move |_, _, cx| {
-                                if let Err(e) = program.open(&target) {
-                                    _ = handle.update(cx, |this, cx| {
-                                        this.message = e.to_string();
-                                        cx.notify()
-                                    });
-                                }
+                                let result = program.open(&target);
+                                _ = handle.update(cx, |this, cx| {
+                                    match result {
+                                        Ok(()) => this.remember(target.clone(), false, cx),
+                                        Err(e) => this.message = e.to_string(),
+                                    }
+                                    cx.notify()
+                                });
                             }),
                         );
                     }
@@ -206,6 +208,41 @@ impl Browser {
             .item(item("Properties", "properties").icon(I::Info))
     }
 
+    #[cfg(windows)]
+    pub(super) fn properties(&self, _w: &mut Window, cx: &mut Context<Self>) {
+        let paths = if self.selected.is_empty() {
+            vec![self.folder.clone()]
+        } else {
+            self.paths()
+        };
+        self.shell_dialog(
+            move || shell::properties(&paths).map_err(|e| e.to_string()),
+            cx,
+        );
+    }
+
+    #[cfg(windows)]
+    pub(super) fn shell_dialog(
+        &self,
+        run: impl FnOnce() -> Result<(), String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(run());
+        });
+        cx.spawn(async move |view, cx| {
+            if let Ok(Err(error)) = rx.recv().await {
+                _ = view.update(cx, |this, cx| {
+                    this.message = error;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    #[cfg(not(windows))]
     pub(super) fn properties(&self, w: &mut Window, cx: &mut Context<Self>) {
         let title = if self.selected.len() > 1 {
             format!("{} selected items", self.selected.len())

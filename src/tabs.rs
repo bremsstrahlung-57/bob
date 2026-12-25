@@ -53,7 +53,7 @@ impl Browser {
         self.active = index;
         self.picker = false;
         self.message.clear();
-        self.reload(cx);
+        self.scan_folder(true, cx);
     }
     pub(super) fn switch_tab(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.active == index || index > self.tabs.len() || self.mode != Mode::Browse {
@@ -95,7 +95,7 @@ impl Browser {
             .bg(rgb(p.panel))
             .px_2()
             .gap_1()
-            .h(px(38.))
+            .h(px(34.))
             .flex_shrink_0()
             .when(overflow, |b| {
                 b.child(self.button("prev-tab", "", Some(I::ArrowLeft), cx))
@@ -108,7 +108,7 @@ impl Browser {
                     &self.tabs[if i < self.active { i } else { i - 1 }].folder
                 };
                 row()
-                    .h(px(32.))
+                    .h(px(29.))
                     .min_w_0()
                     .w(px(174.))
                     .px_1()
@@ -153,6 +153,6 @@ impl Browser {
             })
             .child(self.button("new-tab", "", Some(I::Plus), cx))
             .child(div().flex_1())
-            .child(self.button("settings", "Settings", Some(I::Settings), cx))
+            .child(self.button("settings", "", Some(I::Settings), cx))
     }
 }

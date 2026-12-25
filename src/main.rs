@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod address;
 mod apps;
 mod branches;
 mod preferences;
@@ -86,7 +87,9 @@ struct Browser {
     sort: Sort,
     descending: bool,
     mode: Mode,
-    select_stem: bool,
+    select_name: bool,
+    address: address::Address,
+    sidebar_input: Entity<InputState>,
     input: Entity<InputState>,
     focus: FocusHandle,
     query: String,
@@ -103,11 +106,29 @@ impl Browser {
         folder: PathBuf,
         backend: &'static dyn bob_fs_backend::Backend,
     ) -> Self {
+        let sidebar_input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter…"));
+        cx.subscribe(&sidebar_input, |_this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                #[cfg(windows)]
+                if _this.drives.is_empty() {
+                    _this.refresh_drives(cx);
+                }
+                cx.notify();
+            }
+        })
+        .detach();
         let input = cx.new(|cx| InputState::new(window, cx));
         cx.subscribe_in(
             &input,
             window,
             |this, field, event: &InputEvent, w, cx| match event {
+                InputEvent::Change if this.mode == Mode::Go => this.suggest(cx),
+                InputEvent::Blur if this.mode == Mode::Go => {
+                    this.address = Default::default();
+                    this.mode = Mode::Browse;
+                    this.refresh_if_pending(cx);
+                    cx.notify();
+                }
                 InputEvent::Change if this.mode == Mode::Find => {
                     this.query = field.read(cx).value().to_lowercase();
                     this.filter(cx);
@@ -117,7 +138,12 @@ impl Browser {
                     this.branch_command("enter", w, cx)
                 }
                 InputEvent::PressEnter { .. } => this.submit(w, cx),
-                InputEvent::Blur if this.mode == Mode::Rename => {
+                InputEvent::Blur
+                    if matches!(
+                        this.mode,
+                        Mode::Rename | Mode::File | Mode::Folder | Mode::Find
+                    ) =>
+                {
                     this.mode = Mode::Browse;
                     this.refresh_if_pending(cx);
                     cx.notify()
@@ -223,7 +249,9 @@ impl Browser {
             sort: Sort::Name,
             descending: false,
             mode: Mode::Browse,
-            select_stem: false,
+            select_name: false,
+            address: Default::default(),
+            sidebar_input,
             input,
             focus,
             query: String::new(),
@@ -234,7 +262,7 @@ impl Browser {
         this.load_fonts(cx);
         #[cfg(windows)]
         this.refresh_drives(cx);
-        this.reload(cx);
+        this.scan_folder(true, cx);
         this
     }
 
@@ -294,7 +322,7 @@ impl Browser {
         self.query.clear();
         self.mode = Mode::Browse;
         self.changed = false;
-        self.reload(cx);
+        self.scan_folder(true, cx);
     }
 
     fn run(
@@ -330,9 +358,16 @@ impl Browser {
             let path = r.path.clone();
             if r.dir {
                 self.navigate(path, cx)
-            } else if let Err(e) = open::that_detached(path) {
-                self.message = e.to_string()
+            } else {
+                self.open_file(path, cx)
             }
+        }
+    }
+
+    fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        match open::that_detached(&path) {
+            Ok(()) => self.remember(path, false, cx),
+            Err(e) => self.message = e.to_string(),
         }
     }
 
@@ -346,31 +381,37 @@ impl Browser {
         self.picker = false;
         self.mode = mode;
         let value = match mode {
-            Mode::Go => self.folder.display().to_string(),
             Mode::Rename => self.current().unwrap().name.clone(),
             Mode::Find => self.query.clone(),
+            Mode::Folder => "NewFolder".into(),
+            Mode::File => "NewFile".into(),
             _ => String::new(),
         };
-        if mode == Mode::Rename {
-            let r = self.current().unwrap();
-            let stem = if r.dir {
-                &r.name
+        if matches!(mode, Mode::Folder | Mode::File | Mode::Rename) {
+            let end = if mode == Mode::Rename {
+                let r = self.current().unwrap();
+                let stem = if r.dir {
+                    &r.name
+                } else {
+                    r.path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(&r.name)
+                };
+                let end = stem.chars().count() as u32;
+                self.scroll.scroll_to_item(
+                    *self.selected.first().unwrap() / self.columns,
+                    ScrollStrategy::Center,
+                );
+                end
             } else {
-                r.path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&r.name)
+                value.chars().count() as u32
             };
-            let end = stem.chars().count() as u32;
-            self.scroll.scroll_to_item(
-                *self.selected.first().unwrap() / self.columns,
-                ScrollStrategy::Center,
-            );
             self.input.update(cx, |input, cx| {
                 input.set_value(value, w, cx);
                 input.set_cursor_position(gpui_component::input::Position::new(0, end), w, cx);
             });
-            self.select_stem = true;
+            self.select_name = true;
         } else if mode == Mode::Trash {
             self.focus.focus(w)
         } else {
@@ -383,6 +424,9 @@ impl Browser {
     }
 
     fn submit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.mode == Mode::Go {
+            return self.submit_address(w, cx);
+        }
         let value = self.input.read(cx).value().to_string();
         let mode = self.mode;
         self.focus.focus(w);
@@ -400,7 +444,6 @@ impl Browser {
                     self.select(0, false, false)
                 }
             }
-            Mode::Go => self.navigate(parent.join(value), cx),
             Mode::Folder | Mode::File | Mode::Rename => self.run(
                 move || {
                     let path = bob_jobs::destination(&parent, &value)?;
@@ -455,6 +498,7 @@ impl Browser {
             match key {
                 "enter" => self.submit(w, cx),
                 "escape" => {
+                    self.address = Default::default();
                     self.focus.focus(w);
                     if self.mode == Mode::Find {
                         self.query.clear();
@@ -618,7 +662,7 @@ impl Browser {
                 }
             }
             "find" => self.prompt(Mode::Find, w, cx),
-            "go" => self.prompt(Mode::Go, w, cx),
+            "go" => self.start_address(w, cx),
             "folder" => self.prompt(Mode::Folder, w, cx),
             "file" => self.prompt(Mode::File, w, cx),
             "f2" => self.prompt(Mode::Rename, w, cx),
@@ -673,6 +717,14 @@ impl Browser {
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let _key = bob_core::trace::span("key");
         let k = &event.keystroke;
+        if self.sidebar_input.focus_handle(cx).is_focused(w) {
+            if k.key == "escape" {
+                self.sidebar_input
+                    .update(cx, |input, cx| input.set_value("", w, cx));
+                self.focus.focus(w);
+            }
+            return;
+        }
         if self.mode != Mode::Browse && self.mode != Mode::Trash && k.key != "escape" {
             return;
         }

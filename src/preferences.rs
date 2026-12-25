@@ -52,7 +52,8 @@ mod tests {
             start_hidden: true,
             hide_sidebar: true,
             layout: Layout::Columns,
-            collapsed: [true, false, true],
+            collapsed: [true, false, true, true],
+            recents: vec![(dir.join("New File"), false), (dir.clone(), true)],
         };
         Preferences::save(&path, prefs.encode().unwrap()).unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), prefs);
@@ -243,6 +244,7 @@ impl Palette {
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct Preferences {
     pub stars: Vec<PathBuf>,
+    pub recents: Vec<(PathBuf, bool)>,
     theme: usize,
     pub compact: bool,
     pub stripes: bool,
@@ -255,7 +257,7 @@ pub(super) struct Preferences {
     pub start_hidden: bool,
     pub hide_sidebar: bool,
     pub layout: Layout,
-    pub collapsed: [bool; 3],
+    pub collapsed: [bool; 4],
 }
 
 impl Preferences {
@@ -337,6 +339,11 @@ impl Preferences {
                         .find(|l| l.label() == value)
                         .unwrap_or_default()
                 }
+                "recent_dir" | "recent_file"
+                    if Path::new(value).is_absolute() && prefs.recents.len() < 10 =>
+                {
+                    prefs.recents.push((value.into(), key == "recent_dir"))
+                }
                 "star" if Path::new(value).is_absolute() => prefs.stars.push(value.into()),
                 _ => {}
             }
@@ -361,12 +368,19 @@ impl Preferences {
             self.hide_sidebar,
             self.layout.label()
         ));
-        let [starred, storage, places] = self.collapsed;
-        data.push_str(&format!("collapsed={starred},{storage},{places}\n"));
+        let [starred, storage, places, recents] = self.collapsed;
+        data.push_str(&format!(
+            "collapsed={starred},{storage},{places},{recents}\n"
+        ));
         for (key, path) in self
             .stars
             .iter()
             .map(|p| ("star", p))
+            .chain(
+                self.recents
+                    .iter()
+                    .map(|(p, dir)| (if *dir { "recent_dir" } else { "recent_file" }, p)),
+            )
             .chain(self.font_paths.iter().map(|p| ("font_path", p)))
         {
             let name = path

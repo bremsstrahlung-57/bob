@@ -1,9 +1,11 @@
 <p align="center"><img src="docs/bob.png" width="128" alt="Bob folder logo"></p>
 <h1 align="center">Bob</h1>
-<p align="center">A desktop file manager for Windows, Linux and macOS · <strong>v0.3.1 Beta</strong></p>
-<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.3.1/bob-v0.3.1-windows-x86_64-setup.exe">Install for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.3.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center">A desktop file manager for Windows, Linux and macOS · <strong>v0.4.1 Beta</strong></p>
+<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.4.1/bob-v0.4.1-windows-x86_64-setup.exe">Install for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.4.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 > **Beta software.** Expect bugs. Back up important files before using Bob to move, replace or delete them.
+
+![Bob on Windows showing recent folders, drive usage and Git status in Details view](assets/screenshots/bob-windows.png)
 
 ## Features
 
@@ -14,9 +16,9 @@
 
 ## Get started
 
-**Windows x64** — Run the [installer](https://github.com/bremsstrahlung-57/bob/releases/download/v0.3.1/bob-v0.3.1-windows-x86_64-setup.exe) for your account. Press the Windows key and type **Bob** to open your home folder. You can also choose a desktop shortcut during setup. To uninstall, open **Settings → Apps → Installed apps**.
+**Windows x64** — Run the [installer](https://github.com/bremsstrahlung-57/bob/releases/download/v0.4.1/bob-v0.4.1-windows-x86_64-setup.exe) for your account. Press the Windows key and type **Bob** to open your home folder. You can also choose a desktop shortcut during setup. To uninstall, open **Settings → Apps → Installed apps**.
 
-The [portable EXE](https://github.com/bremsstrahlung-57/bob/releases/download/v0.3.1/bob-v0.3.1-windows-x86_64.exe) runs without installation. Both Windows downloads are unsigned.
+The [portable EXE](https://github.com/bremsstrahlung-57/bob/releases/download/v0.4.1/bob-v0.4.1-windows-x86_64.exe) runs without installation. Both Windows downloads are unsigned.
 
 **Linux and macOS** — Extract the Linux archive and run `./bob`, or open the macOS app for your processor. The macOS builds are ad hoc signed and not notarized.
 
@@ -72,7 +74,9 @@ Split panes, a dedicated preview pane, global indexed search, archive browsing, 
 
 Ctrl+T opens a tab in the current folder. Right-click a folder to open it in a new tab. Ctrl+Tab and Ctrl+Shift+Tab cycle through tabs. Ctrl+W closes a tab when more than one is open.
 
-Use the star in the address bar or Ctrl+D to add or remove the current folder from **Starred**. Ctrl+L shows the full path for Windows locations such as Pictures and Videos.
+Use the star in the address bar or Ctrl+D to add or remove the current folder from **Starred**. Click the current folder name or press Ctrl+L to edit its full path inline. Type part of a file or folder name to see matches. Use ↑ and ↓ to select, Tab to complete, Enter to open, or Esc to cancel.
+
+On Windows, right-click an item and choose **Properties** to open the native Windows property sheet. Choose **Places → Recycle Bin** to restore or manage deleted items in Explorer.
 
 Open **Settings** with Ctrl+, to choose a theme, installed font, font size, row spacing, alternating colors and image previews. Theme, font, date and startup view choices open in separate pop-ups. Press Esc to dismiss a pop-up without leaving Settings.
 
@@ -92,7 +96,11 @@ Right-click a file, folder or selection for actions and properties. Right-click 
 
 Hold Ctrl and scroll up for larger icons or down for more detail. The bottom-right view button and **View** menu offer Details, List, Columns, and medium, large or extra-large icons. The icon views show previews for common image files.
 
-Filter matches part of a name in the current directory, ignoring case. Hidden shows dotfiles and files with the Windows hidden attribute in gray.
+Recents keeps the last ten files and folders opened in Bob on this device. Use the × beside Recents to clear the list. The sidebar filter searches across sections, including collapsed ones.
+
+Click the bottom filter or press Ctrl+F to match part of a name in the current directory, ignoring case. Press Esc to clear the filter. Hidden shows dotfiles and files with the Windows hidden attribute in gray.
+
+New files and folders appear inline with `NewFile` or `NewFolder` selected. Type a name and press Enter to create the item, or Esc to cancel.
 
 Large folders appear in batches. You can select entries before the scan finishes. Bob watches the open folder for changes and scans it again after a short burst of events. If watching is unavailable, use F5.
 
@@ -133,7 +141,7 @@ Install Inno Setup 6 for your account, then run these commands from the project 
 ```powershell
 cargo build --locked --release
 ./tools/windows-manifest.ps1 -Executable target/release/bob.exe
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DBobVersion=0.3.1 tools/bob.iss
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DBobVersion=0.4.1 tools/bob.iss
 ```
 
 The installer appears in `target/release` with a filename ending in `-setup.exe`.

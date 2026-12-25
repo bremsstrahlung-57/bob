@@ -63,6 +63,16 @@ impl Browser {
                 b.bg(rgb(palette.selected)).text_color(rgb(palette.gold))
             })
             .children(icon.map(|i| Icon::new(i).small()))
+            .when(matches!(key, "find" | "f5" | "settings"), |b| {
+                b.tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(match key {
+                        "find" => "Filter (Ctrl+F)",
+                        "f5" => "Refresh (F5)",
+                        _ => "Settings (Ctrl+,)",
+                    })
+                    .build(w, cx)
+                })
+            })
             .when(!label.is_empty(), |b| b.child(label.to_string()))
             .on_click(cx.listener(move |this, _, w, cx| {
                 if !disabled {
@@ -295,7 +305,9 @@ impl Render for Browser {
         let palette = self.prefs.palette();
         let _render = bob_core::trace::span("render");
         // fixed: the inline input must be in the rendered focus tree before selection.
-        if std::mem::take(&mut self.select_stem) && self.mode == Mode::Rename {
+        if std::mem::take(&mut self.select_name)
+            && matches!(self.mode, Mode::Rename | Mode::File | Mode::Folder)
+        {
             window.dispatch_action(Box::new(gpui_component::input::SelectToStart), cx);
         }
         let wide = window.viewport_size().width >= px(730. + self.sidebar_width());
@@ -321,57 +333,68 @@ impl Render for Browser {
             .h(px(33.))
             .bg(rgb(palette.panel))
             .rounded(px(5.))
-            .children(crumbs.into_iter().rev().map(|(i, p)| {
-                let label = self.label(p);
-                let path = p.to_owned();
-                row()
-                    .id(("crumb", i))
-                    .min_w_0()
-                    .gap_1()
-                    .px_1()
-                    .h(px(25.))
-                    .rounded(px(3.))
-                    .cursor_pointer()
-                    .hover(|b| b.bg(rgb(palette.hover)))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_color(rgb(if i == 0 { palette.gold } else { palette.text }))
-                            .child(label),
-                    )
-                    .when(i != 0, |b| {
-                        b.child(
-                            Icon::new(I::ChevronRight)
-                                .small()
-                                .text_color(rgb(palette.dim)),
+            .when(self.mode == Mode::Go, |b| {
+                b.child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(Input::new(&self.input).small()),
+                )
+                .child(button("escape", "", Some(I::Close)))
+            })
+            .when(self.mode != Mode::Go, |b| {
+                b.children(crumbs.into_iter().rev().map(|(i, p)| {
+                    let label = self.label(p);
+                    let path = p.to_owned();
+                    row()
+                        .id(("crumb", i))
+                        .min_w_0()
+                        .gap_1()
+                        .px_1()
+                        .h(px(25.))
+                        .rounded(px(3.))
+                        .cursor_pointer()
+                        .hover(|b| b.bg(rgb(palette.hover)))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_color(rgb(if i == 0 { palette.gold } else { palette.text }))
+                                .child(label),
                         )
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if this.mode != Mode::Browse {
-                            return;
-                        }
-                        if i == 0 {
-                            this.command("go", w, cx)
-                        } else {
-                            this.focus.focus(w);
-                            this.navigate(path.clone(), cx)
-                        }
-                    }))
-            }))
-            .child(
-                div()
-                    .id("go")
-                    .flex_1()
-                    .h_full()
-                    .cursor_text()
-                    .on_click(cx.listener(|this, _, w, cx| this.command("go", w, cx))),
-            )
-            .child(button("star", "", Some(I::Star)))
-            .child(button("paths", "", Some(I::Copy)));
+                        .when(i != 0, |b| {
+                            b.child(
+                                Icon::new(I::ChevronRight)
+                                    .small()
+                                    .text_color(rgb(palette.dim)),
+                            )
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if this.mode != Mode::Browse {
+                                return;
+                            }
+                            if i == 0 {
+                                this.command("go", w, cx)
+                            } else {
+                                this.focus.focus(w);
+                                this.navigate(path.clone(), cx)
+                            }
+                        }))
+                }))
+                .child(
+                    div()
+                        .id("go")
+                        .flex_1()
+                        .h_full()
+                        .cursor_text()
+                        .on_click(cx.listener(|this, _, w, cx| this.command("go", w, cx))),
+                )
+                .child(button("star", "", Some(I::Star)))
+                .child(button("paths", "", Some(I::Copy)))
+            });
         let nav = row()
-            .px_3()
-            .gap_1()
-            .h(px(54.))
+            .px_1()
+            .gap_0p5()
+            .h(px(39.))
             .flex_shrink_0()
             .child(button(
                 "sidebar",
@@ -387,12 +410,12 @@ impl Render for Browser {
             .child(button("forward", "", Some(I::ArrowRight)))
             .child(button("backspace", "", Some(I::ArrowUp)))
             .child(path_bar)
-            .child(button("find", "Filter", Some(I::Search)))
-            .child(button("f5", "Refresh", None));
+            .child(button("find", "", Some(I::Search)))
+            .child(button("f5", "", None).text_size(px(20.)).child("↻"));
         let actions = row()
             .px_3()
             .gap_1()
-            .pb_2()
+            .pb_1()
             .flex_wrap()
             .child(button("folder", "Folder", Some(I::Plus)))
             .child(button("file", "File", Some(I::Plus)))
@@ -414,33 +437,18 @@ impl Render for Browser {
             .gap_2()
             .py_2()
             .bg(rgb(palette.hover))
-            .child(div().truncate().child(match self.mode {
-                Mode::Trash if self.selected.len() > 1 => {
-                    format!("Move {} items to Trash?", self.selected.len())
-                }
-                Mode::Trash => format!(
+            .child(div().truncate().child(if self.selected.len() > 1 {
+                format!("Move {} items to Trash?", self.selected.len())
+            } else if self.mode == Mode::Trash {
+                format!(
                     "Move “{}” to Trash?",
                     self.current().map(|r| r.name).unwrap_or_default()
-                ),
-                Mode::File => "New file".into(),
-                Mode::Folder => "New folder".into(),
-                Mode::Rename => "Rename".into(),
-                Mode::Go => "Go to".into(),
-                _ => "Filter names".into(),
+                )
+            } else {
+                String::new()
             }))
-            .when(self.mode != Mode::Trash, |b| {
-                b.child(div().flex_1().child(Input::new(&self.input).small()))
-            })
             .child(button("escape", "Cancel", None))
-            .child(button(
-                "enter",
-                if self.mode == Mode::Trash {
-                    "Move to Trash"
-                } else {
-                    "Apply"
-                },
-                None,
-            ));
+            .child(button("enter", "Move to Trash", None));
         let headings = row()
             .bg(rgb(palette.hover))
             .h(px(30.))
@@ -567,9 +575,42 @@ impl Render for Browser {
         let footer = row()
             .h(px(33.))
             .flex_shrink_0()
-            .px_4()
-            .gap_4()
+            .px_2()
+            .gap_2()
             .bg(rgb(palette.panel))
+            .child(
+                row()
+                    .w(px(208.))
+                    .min_w_0()
+                    .gap_1()
+                    .text_color(rgb(palette.dim))
+                    .child(Icon::new(I::Search).small())
+                    .when(self.mode == Mode::Find, |b| {
+                        b.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Input::new(&self.input).small().cleanable(true)),
+                        )
+                    })
+                    .when(self.mode != Mode::Find, |b| {
+                        b.child(
+                            div()
+                                .id("filter-footer")
+                                .flex_1()
+                                .truncate()
+                                .cursor_text()
+                                .child(if self.query.is_empty() {
+                                    format!("Filter {} items…", self.visible.len())
+                                } else {
+                                    self.query.clone()
+                                })
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.command("find", w, cx)),
+                                ),
+                        )
+                    }),
+            )
             .text_sm()
             .child(format!("{} items", self.visible.len()))
             .when(!self.selected.is_empty(), |b| {
@@ -604,6 +645,7 @@ impl Render for Browser {
             .relative()
             .child(self.wheel_listener(cx))
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::address_key))
             .on_key_down(cx.listener(Self::key))
             .flex()
             .size_full()
@@ -663,28 +705,51 @@ impl Render for Browser {
                             .flex()
                             .flex_col()
                             .h_full()
-                            .pt_2()
-                            .when(
-                                matches!(self.mode, Mode::Browse | Mode::Rename | Mode::Branch),
-                                |b| b.child(actions),
-                            )
-                            .when(
-                                !matches!(self.mode, Mode::Browse | Mode::Rename | Mode::Branch),
-                                |b| b.child(prompt),
-                            )
+                            .pt_0p5()
+                            .when(self.mode != Mode::Trash, |b| b.child(actions))
+                            .when(self.mode == Mode::Trash, |b| b.child(prompt))
                             .when(self.layout == Layout::Details, |b| b.child(headings))
+                            .when(matches!(self.mode, Mode::Folder | Mode::File), |b| {
+                                b.child(
+                                    row()
+                                        .flex_shrink_0()
+                                        .px_4()
+                                        .gap_2()
+                                        .h(px(35.))
+                                        .bg(rgb(palette.selected))
+                                        .child(
+                                            Icon::new(if self.mode == Mode::Folder {
+                                                I::Folder
+                                            } else {
+                                                I::File
+                                            })
+                                            .small()
+                                            .text_color(rgb(palette.gold)),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .max_w(px(380.))
+                                                .child(Input::new(&self.input).small()),
+                                        ),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex_1()
                                     .min_h_0()
-                                    .when(self.visible.is_empty(), |b| {
-                                        b.child(
-                                            div()
-                                                .p_6()
-                                                .text_color(rgb(palette.dim))
-                                                .child(empty.to_owned()),
-                                        )
-                                    })
+                                    .when(
+                                        self.visible.is_empty()
+                                            && !matches!(self.mode, Mode::Folder | Mode::File),
+                                        |b| {
+                                            b.child(
+                                                div()
+                                                    .p_6()
+                                                    .text_color(rgb(palette.dim))
+                                                    .child(empty.to_owned()),
+                                            )
+                                        },
+                                    )
                                     .when(!self.visible.is_empty(), |b| {
                                         b.relative().child(list).child(
                                             gpui_component::scroll::Scrollbar::vertical(
@@ -710,6 +775,22 @@ impl Render for Browser {
                             .child(footer),
                     ),
             )
+            .when(self.mode == Mode::Go, |b| {
+                b.child(
+                    div()
+                        .absolute()
+                        .top(px(73.))
+                        .bottom_0()
+                        .left_0()
+                        .right_0()
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, w, cx| this.command("escape", w, cx)),
+                        ),
+                )
+                .child(self.suggestions(window, cx))
+            })
             .when(self.picker, |b| b.child(self.view_picker(cx)))
             .when(self.settings, |b| {
                 b.child(self.settings_panel(f32::from(window.viewport_size().height), cx))
