@@ -98,10 +98,11 @@ jobs:
               cp "target/release/$NAME-setup.exe" dist/
               ;;
             Linux)
-              tar -czf "dist/$NAME.tar.gz" -C target/release bob
+              tar -czf "dist/$NAME.tar.gz" assets/ibm-plex-mono/OFL.txt -C target/release bob
               ;;
             macOS)
-              mkdir -p Bob.app/Contents/MacOS
+              mkdir -p Bob.app/Contents/{MacOS,Resources}
+              cp assets/ibm-plex-mono/OFL.txt Bob.app/Contents/Resources/IBM-Plex-Mono-OFL.txt
               cp target/release/bob Bob.app/Contents/MacOS/
               version=${TAG#v}
               cat > Bob.app/Contents/Info.plist <<EOF

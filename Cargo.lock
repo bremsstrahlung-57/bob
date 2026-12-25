@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "bob"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "async-channel 2.5.0",
  "bob-core",
@@ -688,6 +688,7 @@ dependencies = [
  "bob-model",
  "bob-shell-integration",
  "bob-watch",
+ "chrono",
  "gpui",
  "gpui-component",
  "gpui-component-assets",
@@ -697,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "bob-bench"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "bob-core",
  "bob-fs-backend",
@@ -706,11 +707,11 @@ dependencies = [
 
 [[package]]
 name = "bob-core"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 
 [[package]]
 name = "bob-fs-backend"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "bob-core",
  "windows 0.61.3",
@@ -718,7 +719,7 @@ dependencies = [
 
 [[package]]
 name = "bob-jobs"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "renamore",
  "trash",
@@ -727,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "bob-model"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "bob-core",
  "bob-fs-backend",
@@ -737,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "bob-shell-integration"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "image",
  "windows 0.61.3",
@@ -745,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "bob-watch"
-version = "0.2.0-beta.1"
+version = "0.3.1"
 dependencies = [
  "notify",
 ]

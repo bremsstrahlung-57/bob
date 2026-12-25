@@ -16,6 +16,131 @@ fn powershell() -> Command {
 
 struct Temp(PathBuf);
 
+#[cfg(windows)]
+#[test]
+fn local_storage_reports_capacity() {
+    let drives = bob_fs_backend::drives();
+    let root = std::env::current_dir()
+        .unwrap()
+        .ancestors()
+        .last()
+        .unwrap()
+        .to_owned();
+    let drive = drives.iter().find(|drive| drive.root == root).unwrap();
+    assert!(drive.name.contains(&root.to_string_lossy()[..2]));
+    let (free, total) = drive.space.unwrap();
+    assert!(total > 0 && free <= total);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_media_locations_and_thumbnail() {
+    let places = crate::shell::places();
+    for name in ["Pictures", "Videos"] {
+        assert!(
+            places
+                .iter()
+                .any(|(label, path)| label == name && path.is_absolute())
+        );
+    }
+    let dir = Temp::new("thumbnail");
+    let path = dir.0.join("large.bmp");
+    write_bitmap(&path);
+    let image = crate::shell::apartment(|| Ok(crate::shell::thumbnail(&path)))
+        .unwrap()
+        .unwrap();
+    let (width, height) = image.buffer().dimensions();
+    assert!(width <= 136 && width == 2 * height);
+}
+
+#[cfg(windows)]
+fn write_bitmap(path: &std::path::Path) {
+    let mut bmp = vec![0u8; 54 + 2048 * 1024 * 3];
+    let len = bmp.len() as u32;
+    bmp[..2].copy_from_slice(b"BM");
+    for (offset, n) in [(2, len), (10, 54), (14, 40), (18, 2048), (22, 1024)] {
+        bmp[offset..offset + 4].copy_from_slice(&n.to_le_bytes());
+    }
+    bmp[26] = 1;
+    bmp[28] = 24;
+    fs::write(path, bmp).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "opens a GPUI window and loads Windows thumbnails"]
+fn media_in_window() {
+    use crate::{Browser, views::Layout};
+    use gpui::{AppContext, Application, ScrollStrategy};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let temp = Temp::new("media");
+    let folder = temp.0.join("photos");
+    fs::create_dir(&folder).unwrap();
+    let first = folder.join("000.bmp");
+    write_bitmap(&first);
+    for i in 1..600 {
+        fs::hard_link(&first, folder.join(format!("{i:03}.bmp"))).unwrap();
+    }
+    let last = folder.join("599.bmp");
+    let passed = Arc::new(AtomicBool::new(false));
+    let result = passed.clone();
+    Application::new()
+        .with_assets(gpui_component_assets::Assets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            cx.open_window(Default::default(), move |w, cx| {
+                let view = cx.new(|cx| {
+                    let mut browser = Browser::new(
+                        w,
+                        cx,
+                        folder.clone(),
+                        folder,
+                        bob_fs_backend::default_backend(),
+                    );
+                    browser.layout = Layout::Large;
+                    browser
+                });
+                let mut scrolled = false;
+                w.observe(&view, cx, move |view, w, cx| {
+                    let browser = view.read(cx);
+                    if !browser.tabs.is_empty() && browser.visible.len() == 1 {
+                        result.store(browser.previews.get(&first).is_none(), Ordering::Release);
+                        cx.quit();
+                    } else if !scrolled
+                        && browser.visible.len() == 600
+                        && browser.previews.get(&first).is_some()
+                    {
+                        scrolled = true;
+                        browser
+                            .scroll
+                            .scroll_to_item(599 / browser.columns, ScrollStrategy::Center);
+                        w.refresh();
+                    } else if browser.tabs.is_empty()
+                        && scrolled
+                        && browser.previews.get(&last).is_some()
+                    {
+                        view.update(cx, |this, cx| {
+                            this.command("new-tab", w, cx);
+                            this.command("backspace", w, cx);
+                        });
+                    }
+                })
+                .detach();
+                cx.spawn(async move |cx| {
+                    gpui::Timer::after(std::time::Duration::from_secs(30)).await;
+                    _ = cx.update(|cx| cx.quit());
+                })
+                .detach();
+                cx.new(|cx| gpui_component::Root::new(view, w, cx))
+            })
+            .unwrap();
+        });
+    assert!(passed.load(Ordering::Acquire));
+}
+
 #[test]
 fn current_version_has_a_changelog_entry() {
     let heading = concat!("## [", env!("CARGO_PKG_VERSION"), "]");
@@ -72,6 +197,63 @@ fn file_operations() {
         ["backup", "Z", "A"]
     );
     assert_eq!(rows[2].bytes, Some(3));
+}
+
+#[test]
+fn local_branch_operations() {
+    use bob_fs_backend::{BranchAction::*, branches, change_branch};
+    let root = Temp::new("branches");
+    let path = &root.0;
+    let git = |args: &[&str]| {
+        let result = Command::new("git")
+            .current_dir(path)
+            .args([
+                "-c",
+                "user.name=Bob",
+                "-c",
+                "user.email=bob@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    git(&["init", "-q", "-b", "main"]);
+    assert!(branches(path).unwrap().is_empty());
+    let file = path.join("example");
+    fs::write(&file, "base").unwrap();
+    git(&["add", "example"]);
+    git(&["commit", "-qm", "base"]);
+    for bad in ["-D", "@{-1}", "bad name", "main"] {
+        assert!(change_branch(path, Create, bad).is_err());
+    }
+    change_branch(path, Create, "work/topic").unwrap();
+    assert_eq!(
+        branches(path).unwrap(),
+        [("work/topic".into(), true), ("main".into(), false)]
+    );
+    assert!(change_branch(path, Delete, "work/topic").is_err());
+    fs::write(&file, "topic").unwrap();
+    git(&["commit", "-qam", "topic"]);
+    fs::write(&file, "unsaved").unwrap();
+    assert!(change_branch(path, Switch, "main").is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unsaved");
+    fs::write(&file, "topic").unwrap();
+    change_branch(path, Switch, "main").unwrap();
+    assert!(change_branch(path, Delete, "work/topic").is_err());
+    change_branch(path, Create, "temporary").unwrap();
+    change_branch(path, Switch, "main").unwrap();
+    change_branch(path, Delete, "temporary").unwrap();
+    assert_eq!(
+        branches(path).unwrap(),
+        [("main".into(), true), ("work/topic".into(), false)]
+    );
 }
 
 #[test]
@@ -206,11 +388,18 @@ fn wheel_in_window() {
                         delta: ScrollDelta::Lines(point(0., 3.)),
                         ..Default::default()
                     };
+                    let mut ok =
+                        gpui_component::Theme::global(cx).font_family.as_ref() == "IBM Plex Mono";
+                    ok &= cx
+                        .text_system()
+                        .all_font_names()
+                        .iter()
+                        .any(|font| font == "IBM Plex Mono");
                     let mut send = |event: ScrollWheelEvent| {
                         view.update(cx, |this, cx| this.on_wheel(&event, w, cx));
                         view.read(cx).layout
                     };
-                    let mut ok = send(event.clone()) == Layout::Details;
+                    ok &= send(event.clone()) == Layout::Details;
                     event.modifiers.control = true;
                     for layout in Layout::ALL.into_iter().skip(1) {
                         ok &= send(event.clone()) == layout;
@@ -218,8 +407,34 @@ fn wheel_in_window() {
                     event.delta = ScrollDelta::Pixels(point(px(0.), px(-12.)));
                     ok &= send(event.clone()) == Layout::ExtraLarge;
                     ok &= send(event) == Layout::Large;
-                    finished.store(ok, std::sync::atomic::Ordering::Relaxed);
-                    cx.quit();
+                    view.update(cx, |this, cx| {
+                        let original = this.folder.clone();
+                        let other = original.join("redirected");
+                        this.places.push(("Pictures".into(), other.clone()));
+                        ok &= this.label(&other) == "Pictures";
+                        this.query = "photo".into();
+                        this.back.push(other.clone());
+                        this.command("new-tab", w, cx);
+                        this.navigate(other.clone(), cx);
+                        this.command("star", w, cx);
+                        ok &= this.prefs.stars == [other.clone()];
+                        this.command("prev-tab", w, cx);
+                        ok &= this.folder == original
+                            && this.query == "photo"
+                            && this.back == [other.clone()];
+                        this.command("close-tab", w, cx);
+                        ok &= this.folder == other && this.tabs.is_empty() && this.query.is_empty();
+                        this.command("star", w, cx);
+                        ok &= this.prefs.stars.is_empty();
+                        this.command("settings", w, cx);
+                        this.command("Harbor", w, cx);
+                        this.command("escape", w, cx);
+                        ok &= !this.settings && this.prefs.palette().name == "Harbor";
+                    });
+                    w.on_next_frame(move |_, cx| {
+                        finished.store(ok, std::sync::atomic::Ordering::Relaxed);
+                        cx.quit();
+                    });
                 });
                 cx.new(|cx| gpui_component::Root::new(browser, w, cx))
             })

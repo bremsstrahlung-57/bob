@@ -1,26 +1,26 @@
 <p align="center"><img src="docs/bob.png" width="128" alt="Bob folder logo"></p>
 <h1 align="center">Bob</h1>
-<p align="center">A desktop file manager for Windows, Linux and macOS · <strong>v0.2.0-beta.1</strong></p>
-<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64-setup.exe">Install for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.2.0-beta.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center">A desktop file manager for Windows, Linux and macOS · <strong>v0.3.1 Beta</strong></p>
+<p align="center"><a href="https://github.com/bremsstrahlung-57/bob/releases/download/v0.3.1/bob-v0.3.1-windows-x86_64-setup.exe">Install for Windows x64</a> · <a href="https://github.com/bremsstrahlung-57/bob/releases/tag/v0.3.1">All downloads and checksums</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
 > **Beta software.** Expect bugs. Back up important files before using Bob to move, replace or delete them.
 
 ## Features
 
-- Browse folders with automatic refresh. Large folders appear in batches so you can select files while the rest load.
-- Sort names naturally (`file2` before `file10`), filter the current folder by name and see Git status.
+- Browse in tabs, star folders and see Windows drive usage in the sidebar. Large folders appear in batches so you can select files while the rest load.
+- Sort names naturally (`file2` before `file10`), filter the current folder by name and manage local Git branches.
 - Copy, move and delete in the background. Track transfer progress, pause a copy or resolve conflicts with Skip, Keep Both or Replace.
 - Undo and redo transfers during the current session. On Windows, use the Recycle Bin, exchange copied or cut files with Explorer and work with long paths.
 
 ## Get started
 
-**Windows x64** — Run the [installer](https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64-setup.exe) for your account. Press the Windows key and type **Bob** to open your home folder. You can also choose a desktop shortcut during setup. To uninstall, open **Settings → Apps → Installed apps**.
+**Windows x64** — Run the [installer](https://github.com/bremsstrahlung-57/bob/releases/download/v0.3.1/bob-v0.3.1-windows-x86_64-setup.exe) for your account. Press the Windows key and type **Bob** to open your home folder. You can also choose a desktop shortcut during setup. To uninstall, open **Settings → Apps → Installed apps**.
 
-The [portable EXE](https://github.com/bremsstrahlung-57/bob/releases/download/v0.2.0-beta.1/bob-v0.2.0-beta.1-windows-x86_64.exe) runs without installation. Both Windows downloads are unsigned.
+The [portable EXE](https://github.com/bremsstrahlung-57/bob/releases/download/v0.3.1/bob-v0.3.1-windows-x86_64.exe) runs without installation. Both Windows downloads are unsigned.
 
 **Linux and macOS** — Extract the Linux archive and run `./bob`, or open the macOS app for your processor. The macOS builds are ad hoc signed and not notarized.
 
-Bob opens the current folder by default. Pass a path to open another folder, for example `bob.exe "D:\Projects"`. Install Git on your PATH to see repository status.
+Bob opens the current folder by default. Pass a path to open another folder, for example `bob.exe "D:\Projects"`. Install Git on your PATH to see repository status and manage local branches.
 
 ### Package managers
 
@@ -39,7 +39,7 @@ scoop install bob/bob-fm
 
 Open **Bob** from **Scoop Apps** in Start or run `bob-fm` in a terminal.
 
-**Windows · WinGet** — [Microsoft is reviewing the submission](https://github.com/microsoft/winget-pkgs/pull/513085). Use the installer or Scoop while review is pending.
+**Windows · WinGet** — [Track the WinGet submissions](https://github.com/microsoft/winget-pkgs/pulls?q=is%3Apr+Bremsstrahlung57.Bob). Use the installer or Scoop while review is pending.
 
 The [package workflow](https://github.com/bremsstrahlung-57/homebrew-tap/actions/workflows/packages.yml) checks for new public releases every six hours.
 
@@ -65,10 +65,24 @@ The model used **80 bytes per entry** including both indexes on this fixture. Se
 
 ## Not Planned Yet
 
-Tabs, split panes, a dedicated preview pane, global indexed search, archive browsing, network and cloud integration, and plugins.
+Split panes, a dedicated preview pane, global indexed search, archive browsing, network and cloud integration, and plugins.
 
 <details>
 <summary>Browsing and keyboard shortcuts</summary>
+
+Ctrl+T opens a tab in the current folder. Right-click a folder to open it in a new tab. Ctrl+Tab and Ctrl+Shift+Tab cycle through tabs. Ctrl+W closes a tab when more than one is open.
+
+Use the star in the address bar or Ctrl+D to add or remove the current folder from **Starred**. Ctrl+L shows the full path for Windows locations such as Pictures and Videos.
+
+Open **Settings** with Ctrl+, to choose a theme, installed font, font size, row spacing, alternating colors and image previews. Theme, font, date and startup view choices open in separate pop-ups. Press Esc to dismiss a pop-up without leaving Settings.
+
+Bob includes IBM Plex Mono Regular under the [SIL Open Font License](assets/ibm-plex-mono/OFL.txt). Choose **IBM Plex Mono** to restore Bob’s default or **System default** to use the operating system font. **Add font** loads a local TTF or OTF file just for Bob. Keep that file in place so Bob can reload it next time.
+
+Click **Starred**, **Storage** or **Places** to collapse or expand that section. Bob remembers each choice. On Windows, local drive bars show used space and turn red at 90% usage. Hover to see free and total capacity. F5 or reopening Storage refreshes the readings.
+
+**Modified date** switches between relative time and local calendar dates. File sizes can use decimal KB or binary KiB. Startup options control the initial view, sidebar and hidden files. Bob saves preferences and starred folders locally. Tabs last for the current session.
+
+Click the branch name in the footer to switch local branches or create one from the current commit. To delete a local branch, click its trash icon and confirm. Bob uses Git’s normal deletion checks and leaves remote branches alone.
 
 Double-click a folder to enter it or a file to open it with the system default app. Click a parent folder in the path bar to jump there. Click the current folder name to type a path. The copy icon copies the selected paths, or the current folder path when nothing is selected.
 
@@ -119,7 +133,7 @@ Install Inno Setup 6 for your account, then run these commands from the project 
 ```powershell
 cargo build --locked --release
 ./tools/windows-manifest.ps1 -Executable target/release/bob.exe
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DBobVersion=0.2.0-beta.1 tools/bob.iss
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DBobVersion=0.3.1 tools/bob.iss
 ```
 
 The installer appears in `target/release` with a filename ending in `-setup.exe`.

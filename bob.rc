@@ -1,2 +1,3 @@
 // GPUI loads the window icon from resource 1.
 1 ICON "bob.ico"
+IBM_PLEX_MONO_LICENSE RCDATA "assets/ibm-plex-mono/OFL.txt"

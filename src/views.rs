@@ -70,20 +70,19 @@ impl Layout {
 impl Browser {
     pub(super) fn first_visible(&self) -> usize {
         let height = match self.layout {
-            Layout::List => 28.,
-            Layout::Details | Layout::Columns => 32.,
+            Layout::List => 28. - self.row_reduction(),
+            Layout::Details | Layout::Columns => 32. - self.row_reduction(),
             _ => self.layout.icon_size() + 54.,
         };
         (-f32::from(self.scroll.0.borrow().base_handle.offset().y) / height) as usize * self.columns
     }
     pub(super) fn change_layout(&mut self, layout: Layout, w: &mut Window, cx: &mut Context<Self>) {
-        if self.mode != Mode::Browse {
+        if self.settings || self.mode != Mode::Browse {
             return;
         }
         let top = self.first_visible();
         self.layout = layout;
-        self.columns = layout
-            .columns(f32::from(w.viewport_size().width) - if self.sidebar { 172. } else { 0. });
+        self.columns = layout.columns(f32::from(w.viewport_size().width) - self.sidebar_width());
         self.scroll = UniformListScrollHandle::default();
         if !self.visible.is_empty() {
             let target = self
@@ -122,7 +121,10 @@ impl Browser {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !(e.modifiers.control || e.modifiers.platform) {
+        if self.settings
+            || self.branches.is_some()
+            || !(e.modifiers.control || e.modifiers.platform)
+        {
             return;
         }
         let delta = match e.delta {
@@ -158,6 +160,7 @@ impl Browser {
         }));
     }
     pub(super) fn view_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let palette = self.prefs.palette();
         row()
             .id("view-toggle")
             .cursor_pointer()
@@ -166,8 +169,8 @@ impl Browser {
             .px_2()
             .h(px(27.))
             .rounded_sm()
-            .hover(|b| b.bg(rgb(HOVER)))
-            .text_color(rgb(GOLD))
+            .hover(|b| b.bg(rgb(palette.hover)))
+            .text_color(rgb(palette.gold))
             .child(Icon::new(self.layout.symbol()).small())
             .child(self.layout.label())
             .child(Icon::new(I::ChevronUp).small())
@@ -182,6 +185,7 @@ impl Browser {
     }
 
     pub(super) fn view_picker(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let palette = self.prefs.palette();
         div()
             .id("view-picker")
             .absolute()
@@ -192,9 +196,9 @@ impl Browser {
             .flex_col()
             .p_1()
             .occlude()
-            .bg(rgb(PANEL))
+            .bg(rgb(palette.panel))
             .border_1()
-            .border_color(rgb(SELECTED))
+            .border_color(rgb(palette.selected))
             .rounded_md()
             .shadow_lg()
             .on_hover(cx.listener(|this, hover: &bool, _, _| {
@@ -217,9 +221,9 @@ impl Browser {
                     .h(px(31.))
                     .rounded_sm()
                     .cursor_pointer()
-                    .hover(|b| b.bg(rgb(HOVER)))
+                    .hover(|b| b.bg(rgb(palette.hover)))
                     .when(layout == self.layout, |b| {
-                        b.bg(rgb(SELECTED)).text_color(rgb(GOLD))
+                        b.bg(rgb(palette.selected)).text_color(rgb(palette.gold))
                     })
                     .child(Icon::new(layout.symbol()).small())
                     .child(layout.label())

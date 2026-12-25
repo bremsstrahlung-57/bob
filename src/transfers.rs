@@ -313,6 +313,8 @@ impl Browser {
                                     Err(e) => e.to_string(),
                                 };
                                 if !this.busy {
+                                    #[cfg(windows)]
+                                    this.refresh_drives(cx);
                                     this.reload(cx);
                                 }
                                 this.next_transfer(cx);
@@ -370,6 +372,8 @@ impl Browser {
                 this.message = result
                     .err()
                     .map_or_else(|| "Done".into(), |e| e.to_string());
+                #[cfg(windows)]
+                this.refresh_drives(cx);
                 this.reload(cx);
                 this.next_transfer(cx);
             });

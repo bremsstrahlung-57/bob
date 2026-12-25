@@ -51,6 +51,9 @@ impl Browser {
         self.generation += 1;
         let id = self.generation;
         self.loading = true;
+        self.ordering = false;
+        #[cfg(windows)]
+        self.previews.clear(cx);
         self.pending_refresh = false;
         self.feed = None;
         self.order_id.fetch_add(1, Relaxed);
@@ -74,6 +77,10 @@ impl Browser {
         self.feed = Some(cx.spawn(async move |view, cx| {
             let mut _cancel = None;
             while let Ok(update) = rx.recv().await {
+                if matches!(update, Update::Changed) {
+                    // fixed: let the final sort reach the screen before another scan replaces it.
+                    Timer::after(std::time::Duration::from_millis(350)).await;
+                }
                 if let Update::Watching(cancel) = update {
                     _cancel = Some(cancel);
                     continue;
@@ -97,11 +104,8 @@ impl Browser {
                                 this.message = format!("Auto-refresh unavailable · {error}")
                             }
                             Update::Changed => {
-                                if this.busy || !matches!(this.mode, Mode::Browse | Mode::Find) {
-                                    this.pending_refresh = true;
-                                } else {
-                                    this.reload(cx);
-                                }
+                                this.pending_refresh = true;
+                                this.refresh_if_pending(cx);
                             }
                             Update::Watching(_) => unreachable!(),
                         }
@@ -116,11 +120,13 @@ impl Browser {
             }
         }));
         let path = self.folder.clone();
-        let git = cx
-            .background_executor()
-            .spawn(async move { bob_fs_backend::status(&path) });
-        cx.spawn(async move |view, cx| {
-            let result = git.await;
+        self.git_status = Some(cx.spawn(async move |view, cx| {
+            // fixed: skip Git processes for folders passed through during rapid navigation.
+            Timer::after(std::time::Duration::from_millis(150)).await;
+            let result = cx
+                .background_executor()
+                .spawn(async move { bob_fs_backend::status(&path) })
+                .await;
             _ = view.update(cx, |this, cx| {
                 if this.generation != id {
                     return;
@@ -134,8 +140,7 @@ impl Browser {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
     pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
@@ -147,6 +152,7 @@ impl Browser {
     }
 
     pub(super) fn reorder(&mut self, cx: &mut Context<Self>) {
+        self.ordering = true;
         self.order_id.fetch_add(1, Relaxed);
         let generation = self.order_id.clone();
         let id = generation.load(Relaxed);
@@ -175,6 +181,19 @@ impl Browser {
                 this.selected = this.selected.iter().copied().filter_map(position).collect();
                 this.anchor = this.anchor.and_then(position);
                 this.visible = visible;
+                this.ordering = false;
+                if this.pending_refresh {
+                    let generation = this.generation;
+                    cx.spawn(async move |view, cx| {
+                        Timer::after(std::time::Duration::from_millis(350)).await;
+                        _ = view.update(cx, |this, cx| {
+                            if this.generation == generation {
+                                this.refresh_if_pending(cx);
+                            }
+                        });
+                    })
+                    .detach();
+                }
                 if let Some(i) = this.anchor {
                     this.scroll
                         .scroll_to_item(i / this.columns, ScrollStrategy::Center);

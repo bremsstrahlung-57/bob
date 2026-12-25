@@ -1,5 +1,12 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod apps;
+mod branches;
+mod preferences;
+#[cfg(windows)]
+mod previews;
+mod sidebar;
+mod tabs;
+use preferences::Preferences;
 mod feed;
 mod menu;
 mod transfers;
@@ -22,6 +29,7 @@ use std::{fs, io, path::PathBuf};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
+    Branch,
     Browse,
     Find,
     Go,
@@ -32,16 +40,32 @@ enum Mode {
 }
 
 struct Browser {
+    branches: Option<branches::Branches>,
+    branch_task: Option<Task<()>>,
+    prefs: Preferences,
+    options: preferences::Options,
+    saving: Option<Task<()>>,
+    settings: bool,
+    tabs: Vec<tabs::Tab>,
+    active: usize,
+    #[cfg(windows)]
+    previews: previews::Previews,
     folder: PathBuf,
     backend: &'static dyn bob_fs_backend::Backend,
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
     places: Vec<(String, PathBuf)>,
+    #[cfg(windows)]
+    drives: Vec<bob_fs_backend::Drive>,
+    #[cfg(windows)]
+    drive_task: Option<Task<()>>,
     apps: Vec<apps::Program>,
     rows: bob_model::Rows,
     feed: Option<Task<()>>,
+    git_status: Option<Task<()>>,
     order_id: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pending_refresh: bool,
+    ordering: bool,
     visible: Vec<usize>,
     selected: std::collections::BTreeSet<usize>,
     anchor: Option<usize>,
@@ -89,6 +113,9 @@ impl Browser {
                     this.filter(cx);
                     cx.notify();
                 }
+                InputEvent::PressEnter { .. } if this.mode == Mode::Branch => {
+                    this.branch_command("enter", w, cx)
+                }
                 InputEvent::PressEnter { .. } => this.submit(w, cx),
                 InputEvent::Blur if this.mode == Mode::Rename => {
                     this.mode = Mode::Browse;
@@ -107,20 +134,22 @@ impl Browser {
         ];
         if !cfg!(test) {
             let locations = cx.background_executor().spawn(async move {
+                #[cfg(windows)]
+                let extra = shell::places();
+                #[cfg(not(windows))]
                 let mut extra = Vec::new();
-                for name in ["Desktop", "Downloads", "Documents", "Pictures"] {
+                #[cfg(not(windows))]
+                for name in [
+                    "Desktop",
+                    "Downloads",
+                    "Documents",
+                    "Music",
+                    "Pictures",
+                    "Videos",
+                ] {
                     let p = home.join(name);
                     if p.is_dir() {
                         extra.push((name.to_owned(), p))
-                    }
-                }
-                #[cfg(not(windows))]
-                extra.push(("Filesystem".into(), "/".into()));
-                #[cfg(windows)]
-                for letter in 'A'..='Z' {
-                    let drive = format!("{letter}:\\");
-                    if std::path::Path::new(&drive).is_dir() {
-                        extra.push((drive.clone(), drive.into()))
                     }
                 }
                 extra
@@ -144,17 +173,35 @@ impl Browser {
             })
             .detach();
         }
+        let prefs = Preferences::load();
+        preferences::register_default_font(cx);
+        prefs.apply(cx);
         let mut this = Self {
+            branches: None,
+            branch_task: None,
+            options: Default::default(),
+            saving: None,
+            settings: false,
+            active: 0,
+            tabs: vec![],
+            #[cfg(windows)]
+            previews: previews::Previews::new(cx),
             backend,
             apps: Vec::new(),
             folder,
             places,
+            #[cfg(windows)]
+            drives: Vec::new(),
+            #[cfg(windows)]
+            drive_task: None,
             back: vec![],
             forward: vec![],
             rows: Default::default(),
             feed: None,
+            git_status: None,
             order_id: Default::default(),
             pending_refresh: false,
+            ordering: false,
             visible: vec![],
             selected: Default::default(),
             anchor: None,
@@ -164,13 +211,14 @@ impl Browser {
             loading: false,
             busy: false,
             transfers: Default::default(),
-            layout: Layout::Details,
+            layout: prefs.layout,
             columns: 1,
             picker: false,
             wheel: 0.,
             hide_picker: None,
-            sidebar: true,
-            hidden: false,
+            sidebar: !prefs.hide_sidebar,
+            hidden: prefs.start_hidden,
+            prefs,
             changed: false,
             sort: Sort::Name,
             descending: false,
@@ -183,12 +231,20 @@ impl Browser {
             clipboard: None,
             message: String::new(),
         };
+        this.load_fonts(cx);
+        #[cfg(windows)]
+        this.refresh_drives(cx);
         this.reload(cx);
         this
     }
 
     fn refresh_if_pending(&mut self, cx: &mut Context<Self>) {
-        if self.pending_refresh && !self.busy && self.mode == Mode::Browse {
+        if self.pending_refresh
+            && self.branches.is_none()
+            && !self.busy
+            && !self.ordering
+            && matches!(self.mode, Mode::Browse | Mode::Find)
+        {
             self.reload(cx);
         }
     }
@@ -376,6 +432,14 @@ impl Browser {
     }
 
     fn command(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.branches.is_some() {
+            self.branch_command(key, w, cx);
+            return;
+        }
+        if self.settings {
+            self.setting(key, cx);
+            return;
+        }
         if self.transfers.command(key) {
             cx.notify();
             return;
@@ -407,7 +471,32 @@ impl Browser {
         self.focus.focus(w);
         self.message.clear();
         match key {
-            "sidebar" => self.sidebar = !self.sidebar,
+            "settings" => self.settings = true,
+            "branches" => self.show_branches(cx),
+            "star" => self.toggle_star(self.folder.clone(), cx),
+            "star-selected" => {
+                if let Some(entry) = self.current().filter(|r| r.dir) {
+                    self.toggle_star(entry.path, cx)
+                }
+            }
+            "new-tab" => self.new_tab(self.folder.clone(), cx),
+            "open-tab" => {
+                if let Some(entry) = self.current().filter(|r| r.dir) {
+                    self.new_tab(entry.path, cx)
+                }
+            }
+            "close-tab" => self.close_tab(self.active, cx),
+            "next-tab" => self.switch_tab((self.active + 1) % (self.tabs.len() + 1), cx),
+            "prev-tab" => {
+                self.switch_tab((self.active + self.tabs.len()) % (self.tabs.len() + 1), cx)
+            }
+            "sidebar" => {
+                self.sidebar = !self.sidebar;
+                #[cfg(windows)]
+                if self.sidebar {
+                    self.refresh_drives(cx);
+                }
+            }
             #[cfg(windows)]
             "windows-menu" => self.windows_menu(cx),
             "paths" => {
@@ -463,7 +552,11 @@ impl Browser {
                     .scroll_to_item(i / self.columns, ScrollStrategy::Center)
             }
             "enter" => self.open(cx),
-            "f5" => self.reload(cx),
+            "f5" => {
+                #[cfg(windows)]
+                self.refresh_drives(cx);
+                self.reload(cx)
+            }
             "escape" => {
                 self.query.clear();
                 self.changed = false;
@@ -585,6 +678,12 @@ impl Browser {
         }
         let command = if k.modifiers.control || k.modifiers.platform {
             match k.key.as_str() {
+                "t" => "new-tab",
+                "w" => "close-tab",
+                "tab" if k.modifiers.shift => "prev-tab",
+                "tab" => "next-tab",
+                "d" => "star",
+                "," => "settings",
                 "a" => "all",
                 "f" => "find",
                 "l" => "go",
@@ -632,23 +731,6 @@ fn main() {
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
-            let colors = &mut Theme::global_mut(cx).colors;
-            colors.popover = rgb(PANEL).into();
-            colors.popover_foreground = rgb(TEXT).into();
-            colors.border = rgb(SELECTED).into();
-            colors.list_hover = rgb(HOVER).into();
-            colors.list_active = rgb(SELECTED).into();
-            colors.muted_foreground = rgb(0x928374).into();
-            colors.accent = rgb(HOVER).into();
-            colors.accent_foreground = rgb(GOLD).into();
-            colors.background = rgb(PANEL).into();
-            colors.foreground = rgb(TEXT).into();
-            colors.input = rgb(SELECTED).into();
-            colors.caret = rgb(GOLD).into();
-            colors.selection = rgb(SELECTED).into();
-            colors.ring = rgb(GOLD).into();
-            colors.scrollbar_thumb = rgb(0x665c54).into();
-            colors.scrollbar_thumb_hover = rgb(0x928374).into();
             cx.on_window_closed(|cx| {
                 if cx.windows().is_empty() {
                     cx.quit()

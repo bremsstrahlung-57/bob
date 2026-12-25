@@ -1,14 +1,39 @@
 use super::*;
+fn media(entry: &Entry) -> bool {
+    !entry.dir
+        && entry
+            .path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
+                )
+            })
+}
 impl Browser {
-    fn button(
+    pub(super) fn row_reduction(&self) -> f32 {
+        if self.prefs.compact { 4. } else { 0. }
+    }
+    pub(super) fn button(
         &self,
         key: &'static str,
         label: &str,
         icon: Option<I>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let palette = self.prefs.palette();
         let active = match key {
             "apply-all" => self.transfers.foreground().is_some_and(|job| job.all),
+            "star" => self.prefs.stars.contains(&self.folder),
+            "binary" => self.prefs.binary,
+            "start-hidden" => self.prefs.start_hidden,
+            "start-sidebar" => !self.prefs.hide_sidebar,
+            "compact" => self.prefs.compact,
+            "stripes" => self.prefs.stripes,
+            "previews" => !self.prefs.no_previews,
+            name if name == palette.name => true,
             "hidden" => self.hidden,
             "git" => self.changed,
             "find" => !self.query.is_empty(),
@@ -32,9 +57,11 @@ impl Browser {
             .rounded(px(4.))
             .when(disabled, |b| b.text_color(rgb(0x928374)))
             .when(!disabled, |b| {
-                b.cursor_pointer().hover(|b| b.bg(rgb(HOVER)))
+                b.cursor_pointer().hover(|b| b.bg(rgb(palette.hover)))
             })
-            .when(active, |b| b.bg(rgb(SELECTED)).text_color(rgb(GOLD)))
+            .when(active, |b| {
+                b.bg(rgb(palette.selected)).text_color(rgb(palette.gold))
+            })
             .children(icon.map(|i| Icon::new(i).small()))
             .when(!label.is_empty(), |b| b.child(label.to_string()))
             .on_click(cx.listener(move |this, _, w, cx| {
@@ -45,14 +72,31 @@ impl Browser {
     }
 
     fn item(&self, i: usize, wide: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let palette = self.prefs.palette();
         let r = &self.rows.entry(self.visible[i]);
         let status = self.repo.changes.get(&r.name).cloned().unwrap_or_default();
-        let muted = if r.hidden { 0x928c84 } else { DIM };
+        let muted = if r.hidden && !palette.light() {
+            0x928c84
+        } else {
+            palette.dim
+        };
         let color = match status.as_str() {
-            "Conflict" | "Deleted" => 0xfb4934,
-            "Modified" | "Mixed" | "Partial" => GOLD,
-            "Staged" => 0xb8bb26,
-            _ => AQUA,
+            "Conflict" | "Deleted" => {
+                if palette.light() {
+                    0xab2828
+                } else {
+                    0xfb4934
+                }
+            }
+            "Modified" | "Mixed" | "Partial" => palette.gold,
+            "Staged" => {
+                if palette.light() {
+                    0x396c0b
+                } else {
+                    0xb8bb26
+                }
+            }
+            _ => palette.aqua,
         };
         let kind = if r.dir {
             "Folder"
@@ -68,13 +112,13 @@ impl Browser {
         let tint = if r.hidden {
             muted
         } else if r.dir {
-            GOLD
+            palette.gold
         } else {
             match kind {
                 "rs" | "toml" | "json" | "yaml" | "yml" => 0xfe8019,
                 "md" | "txt" | "pdf" => 0x83a598,
                 "png" | "jpg" | "svg" | "webp" | "gif" => 0xd3869b,
-                _ => DIM,
+                _ => palette.dim,
             }
         };
         let symbol = move || {
@@ -82,16 +126,19 @@ impl Browser {
                 .with_size(px(size))
                 .text_color(rgb(tint))
         };
-        let icon = if tiles
-            && !r.dir
-            && matches!(
-                kind.to_ascii_lowercase().as_str(),
-                "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
-            ) {
-            img(r.path.clone())
-                .size(px(size))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element()
+        let icon = if tiles && !self.prefs.no_previews && media(r) {
+            #[cfg(windows)]
+            let source = self.previews.get(&r.path).map(img);
+            #[cfg(not(windows))]
+            let source = Some(img(r.path.clone()));
+            source
+                .map(|image| {
+                    image
+                        .size(px(size))
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element()
+                })
+                .unwrap_or_else(|| symbol().into_any_element())
         } else {
             symbol().into_any_element()
         };
@@ -108,7 +155,7 @@ impl Browser {
                 // fixed: a percentage width can collapse while measuring a virtual row.
                 .when(tiles, |b| b.w(px(size + 48.)).text_center())
                 .when(!tiles, |b| b.flex_1())
-                .text_color(rgb(if r.hidden { muted } else { TEXT }))
+                .text_color(rgb(if r.hidden { muted } else { palette.text }))
                 .child(r.name.clone())
         };
         row()
@@ -124,11 +171,15 @@ impl Browser {
                     28.
                 } else {
                     32.
-                }))
+                } - self.row_reduction()))
             })
+            .when(
+                self.prefs.stripes && !tiles && (i / self.columns) % 2 == 1,
+                |b| b.bg(rgb(palette.panel)),
+            )
             .when(!editing, |b| b.cursor_pointer())
-            .hover(|b| b.bg(rgb(HOVER)))
-            .when(self.selected.contains(&i), |b| b.bg(rgb(SELECTED)))
+            .hover(|b| b.bg(rgb(palette.hover)))
+            .when(self.selected.contains(&i), |b| b.bg(rgb(palette.selected)))
             .child(icon)
             .child(filename)
             .when(self.layout == Layout::Details, |b| {
@@ -148,10 +199,11 @@ impl Browser {
                 )
                 .when(wide, |b| {
                     b.child(
-                        div()
-                            .w(px(112.))
-                            .text_color(rgb(muted))
-                            .child(r.modified.map(age).unwrap_or_default()),
+                        div().w(px(112.)).text_color(rgb(muted)).truncate().child(
+                            r.modified
+                                .map(|t| self.prefs.modified(t))
+                                .unwrap_or_default(),
+                        ),
                     )
                 })
                 .child(
@@ -159,7 +211,7 @@ impl Browser {
                         .w(px(82.))
                         .text_right()
                         .text_color(rgb(muted))
-                        .child(r.bytes.map(size_label).unwrap_or_default()),
+                        .child(r.bytes.map(|n| self.prefs.size(n)).unwrap_or_default()),
                 )
             })
             .on_mouse_down(
@@ -192,17 +244,8 @@ impl Browser {
     }
 }
 
-pub(super) const BG: u32 = 0x282828;
-pub(super) const PANEL: u32 = 0x1d2021;
-pub(super) const HOVER: u32 = 0x3c3836;
-pub(super) const SELECTED: u32 = 0x504945;
-pub(super) const TEXT: u32 = 0xebdbb2;
-pub(super) const DIM: u32 = 0xbdae93;
-pub(super) const AQUA: u32 = 0x8ec07c;
-pub(super) const GOLD: u32 = 0xfabd2f;
-
-fn divider() -> Div {
-    div().w(px(1.)).h(px(16.)).mx_1().bg(rgb(SELECTED))
+fn divider(color: u32) -> Div {
+    div().w(px(1.)).h(px(16.)).mx_1().bg(rgb(color))
 }
 pub(super) fn row() -> Div {
     div().flex().items_center()
@@ -220,118 +263,66 @@ pub(super) fn age(time: std::time::SystemTime) -> String {
     }
 }
 pub(super) fn size_label(n: u64) -> String {
+    format_bytes(n, false)
+}
+impl Preferences {
+    pub fn size(&self, n: u64) -> String {
+        format_bytes(n, self.binary)
+    }
+}
+fn format_bytes(n: u64, binary: bool) -> String {
+    let (base, units) = if binary {
+        (1024., ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"])
+    } else {
+        (1000., ["B", "KB", "MB", "GB", "TB", "PB", "EB"])
+    };
     let mut v = n as f64;
-    for unit in ["B", "KB", "MB", "GB", "TB", "PB", "EB"] {
-        if v < 1000. {
+    for unit in units {
+        if v < base {
             return if unit == "B" {
                 format!("{n} B")
             } else {
                 format!("{v:.1} {unit}")
             };
         }
-        v /= 1000.;
+        v /= base;
     }
     unreachable!()
 }
 
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.prefs.palette();
         let _render = bob_core::trace::span("render");
         // fixed: the inline input must be in the rendered focus tree before selection.
         if std::mem::take(&mut self.select_stem) && self.mode == Mode::Rename {
             window.dispatch_action(Box::new(gpui_component::input::SelectToStart), cx);
         }
-        let wide = window.viewport_size().width >= px(if self.sidebar { 910. } else { 730. });
+        let wide = window.viewport_size().width >= px(730. + self.sidebar_width());
         let view = cx.entity().downgrade();
         let button = |key, label, icon| self.button(key, label, icon, cx);
-        let sidebar = div()
-            .id("places")
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .w(px(172.))
-            .h_full()
-            .overflow_y_scroll()
-            .bg(rgb(PANEL))
-            .px_2()
-            .py_3()
-            .gap_1();
-        let mut sidebar = sidebar;
-        for (heading, drives) in [("Places", false), ("Drives", true)] {
-            sidebar = sidebar.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(DIM))
-                    .when(drives, |b| {
-                        b.mt_4().pt_3().border_t_1().border_color(rgb(HOVER))
-                    })
-                    .child(heading),
-            );
-            for (i, (name, path)) in self.places.iter().enumerate() {
-                if (path.parent().is_none() && i >= 2) != drives {
-                    continue;
-                }
-                let path = path.clone();
-                let icon = match name.as_str() {
-                    "Home" => I::User,
-                    "Start folder" => I::Star,
-                    "Desktop" => I::LayoutDashboard,
-                    "Downloads" => I::ArrowDown,
-                    "Documents" => I::File,
-                    "Pictures" => I::Frame,
-                    _ => I::Inbox,
-                };
-                sidebar = sidebar.child(
-                    row()
-                        .id(("place", i))
-                        .px_2()
-                        .gap_2()
-                        .h(px(32.))
-                        .flex_shrink_0()
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .when(path == self.folder, |b| {
-                            b.bg(rgb(HOVER)).text_color(rgb(GOLD))
-                        })
-                        .hover(|b| b.bg(rgb(HOVER)))
-                        .child(
-                            Icon::new(icon)
-                                .small()
-                                .text_color(rgb(if path == self.folder { GOLD } else { DIM })),
-                        )
-                        .child(name.clone())
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            if this.mode == Mode::Browse {
-                                this.focus.focus(w);
-                                this.navigate(path.clone(), cx)
-                            }
-                        })),
-                );
-            }
-        }
-        let crumbs = self
+        let mut crumbs = self
             .folder
             .ancestors()
             .take(5)
             .enumerate()
             .collect::<Vec<_>>();
+        if let Some(i) = crumbs
+            .iter()
+            .position(|(_, path)| self.place_name(path).is_some())
+        {
+            crumbs.truncate(i + 1);
+        }
         let path_bar = row()
             .flex_1()
             .min_w_0()
             .mx_1()
             .px_1()
             .h(px(33.))
-            .bg(rgb(PANEL))
+            .bg(rgb(palette.panel))
             .rounded(px(5.))
             .children(crumbs.into_iter().rev().map(|(i, p)| {
-                let label = p
-                    .file_name()
-                    .unwrap_or(p.as_os_str())
-                    .to_string_lossy()
-                    .into_owned();
+                let label = self.label(p);
                 let path = p.to_owned();
                 row()
                     .id(("crumb", i))
@@ -341,15 +332,19 @@ impl Render for Browser {
                     .h(px(25.))
                     .rounded(px(3.))
                     .cursor_pointer()
-                    .hover(|b| b.bg(rgb(HOVER)))
+                    .hover(|b| b.bg(rgb(palette.hover)))
                     .child(
                         div()
                             .truncate()
-                            .text_color(rgb(if i == 0 { GOLD } else { TEXT }))
+                            .text_color(rgb(if i == 0 { palette.gold } else { palette.text }))
                             .child(label),
                     )
                     .when(i != 0, |b| {
-                        b.child(Icon::new(I::ChevronRight).small().text_color(rgb(DIM)))
+                        b.child(
+                            Icon::new(I::ChevronRight)
+                                .small()
+                                .text_color(rgb(palette.dim)),
+                        )
                     })
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.mode != Mode::Browse {
@@ -371,6 +366,7 @@ impl Render for Browser {
                     .cursor_text()
                     .on_click(cx.listener(|this, _, w, cx| this.command("go", w, cx))),
             )
+            .child(button("star", "", Some(I::Star)))
             .child(button("paths", "", Some(I::Copy)));
         let nav = row()
             .px_3()
@@ -386,7 +382,7 @@ impl Render for Browser {
                     I::PanelLeftOpen
                 }),
             ))
-            .child(divider())
+            .child(divider(palette.selected))
             .child(button("back", "", Some(I::ArrowLeft)))
             .child(button("forward", "", Some(I::ArrowRight)))
             .child(button("backspace", "", Some(I::ArrowUp)))
@@ -400,14 +396,14 @@ impl Render for Browser {
             .flex_wrap()
             .child(button("folder", "Folder", Some(I::Plus)))
             .child(button("file", "File", Some(I::Plus)))
-            .child(divider())
+            .child(divider(palette.selected))
             .child(button("copy", "Copy", None))
             .child(button("cut", "Cut", None))
             .child(button("paste", "Paste", None))
             .child(button("f2", "Rename", None))
             .child(button("delete", "Trash", None))
             .child(div().flex_1())
-            .child(divider())
+            .child(divider(palette.selected))
             .child(button("hidden", "Hidden", Some(I::Eye)))
             .when(self.repo.root.is_some(), |b| {
                 b.child(button("root", "Repo root", None))
@@ -417,7 +413,7 @@ impl Render for Browser {
             .px_4()
             .gap_2()
             .py_2()
-            .bg(rgb(HOVER))
+            .bg(rgb(palette.hover))
             .child(div().truncate().child(match self.mode {
                 Mode::Trash if self.selected.len() > 1 => {
                     format!("Move {} items to Trash?", self.selected.len())
@@ -446,11 +442,11 @@ impl Render for Browser {
                 None,
             ));
         let headings = row()
-            .bg(rgb(HOVER))
+            .bg(rgb(palette.hover))
             .h(px(30.))
             .px_4()
             .gap_2()
-            .text_color(rgb(DIM))
+            .text_color(rgb(palette.dim))
             .flex_shrink_0()
             .children(
                 Sort::COLUMNS
@@ -476,25 +472,25 @@ impl Render for Browser {
                             .gap_1()
                             .h_full()
                             .cursor_pointer()
-                            .hover(|b| b.text_color(rgb(GOLD)))
+                            .hover(|b| b.text_color(rgb(palette.gold)))
                             .child(title)
                             .when(self.sort == col, |b| {
-                                b.text_color(rgb(TEXT)).child(
+                                b.text_color(rgb(palette.text)).child(
                                     Icon::new(if self.descending {
                                         I::ChevronDown
                                     } else {
                                         I::ChevronUp
                                     })
                                     .small()
-                                    .text_color(rgb(GOLD)),
+                                    .text_color(rgb(palette.gold)),
                                 )
                             })
                             .on_click(cx.listener(move |this, _, w, cx| this.command(key, w, cx)))
                     }),
             );
-        let columns = self.layout.columns(
-            f32::from(window.viewport_size().width) - if self.sidebar { 172. } else { 0. },
-        );
+        let columns = self
+            .layout
+            .columns(f32::from(window.viewport_size().width) - self.sidebar_width());
         if self.columns != columns {
             let first = self
                 .selected
@@ -508,7 +504,17 @@ impl Render for Browser {
         let list = uniform_list(
             "files",
             self.visible.len().div_ceil(columns),
-            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+            cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                #[cfg(windows)]
+                if this.layout.icon_size() > 16. && !this.prefs.no_previews {
+                    let paths = (range.start * columns
+                        ..(range.end * columns).min(this.visible.len()))
+                        .map(|i| this.rows.entry(this.visible[i]))
+                        .filter(media)
+                        .map(|r| r.path)
+                        .collect();
+                    this.previews.request(this.generation, paths, _window);
+                }
                 range
                     .map(|line| {
                         let start = line * columns;
@@ -563,19 +569,35 @@ impl Render for Browser {
             .flex_shrink_0()
             .px_4()
             .gap_4()
-            .bg(rgb(PANEL))
+            .bg(rgb(palette.panel))
             .text_sm()
             .child(format!("{} items", self.visible.len()))
             .when(!self.selected.is_empty(), |b| {
                 b.child(format!("{} selected", self.selected.len()))
             })
-            .child(div().flex_1().truncate().text_color(rgb(GOLD)).child(info))
             .child(
                 div()
-                    .max_w(px(390.))
+                    .flex_1()
                     .truncate()
-                    .text_color(rgb(AQUA))
-                    .child(branch),
+                    .text_color(rgb(palette.gold))
+                    .child(info),
+            )
+            .child(
+                row()
+                    .id("branches-toggle")
+                    .max_w(px(390.))
+                    .min_w_0()
+                    .text_color(rgb(palette.aqua))
+                    .child(div().truncate().child(branch))
+                    .when(self.repo.root.is_some(), |b| {
+                        b.cursor_pointer()
+                            .gap_1()
+                            .px_1()
+                            .rounded_sm()
+                            .hover(|b| b.bg(rgb(palette.hover)))
+                            .child(Icon::new(I::ChevronUp).small())
+                            .on_click(cx.listener(|this, _, w, cx| this.command("branches", w, cx)))
+                    }),
             )
             .child(self.view_button(cx));
         div()
@@ -585,17 +607,18 @@ impl Render for Browser {
             .on_key_down(cx.listener(Self::key))
             .flex()
             .size_full()
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
-            .text_size(px(14.))
+            .bg(rgb(palette.bg))
+            .text_color(rgb(palette.text))
+            .text_size(px(14. + self.prefs.font as f32))
             .flex_col()
+            .child(self.tab_bar(f32::from(window.viewport_size().width), cx))
             .child(nav)
             .when(self.transfers.active(), |b| {
                 b.child(
                     row()
                         .px_3()
                         .gap_1()
-                        .bg(rgb(HOVER))
+                        .bg(rgb(palette.hover))
                         .when(
                             self.transfers.foreground().is_some_and(|job| job.conflict),
                             |b| {
@@ -632,7 +655,7 @@ impl Render for Browser {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .when(self.sidebar, |b| b.child(sidebar))
+                    .when(self.sidebar, |b| b.child(self.sidebar_view(cx)))
                     .child(
                         div()
                             .flex_1()
@@ -641,12 +664,14 @@ impl Render for Browser {
                             .flex_col()
                             .h_full()
                             .pt_2()
-                            .when(matches!(self.mode, Mode::Browse | Mode::Rename), |b| {
-                                b.child(actions)
-                            })
-                            .when(!matches!(self.mode, Mode::Browse | Mode::Rename), |b| {
-                                b.child(prompt)
-                            })
+                            .when(
+                                matches!(self.mode, Mode::Browse | Mode::Rename | Mode::Branch),
+                                |b| b.child(actions),
+                            )
+                            .when(
+                                !matches!(self.mode, Mode::Browse | Mode::Rename | Mode::Branch),
+                                |b| b.child(prompt),
+                            )
                             .when(self.layout == Layout::Details, |b| b.child(headings))
                             .child(
                                 div()
@@ -656,7 +681,7 @@ impl Render for Browser {
                                         b.child(
                                             div()
                                                 .p_6()
-                                                .text_color(rgb(DIM))
+                                                .text_color(rgb(palette.dim))
                                                 .child(empty.to_owned()),
                                         )
                                     })
@@ -686,5 +711,11 @@ impl Render for Browser {
                     ),
             )
             .when(self.picker, |b| b.child(self.view_picker(cx)))
+            .when(self.settings, |b| {
+                b.child(self.settings_panel(f32::from(window.viewport_size().height), cx))
+            })
+            .when_some(self.branches.as_ref(), |b, panel| {
+                b.child(self.branch_panel(panel, cx))
+            })
     }
 }

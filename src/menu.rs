@@ -43,7 +43,23 @@ impl Browser {
                     I::ExternalLink
                 }));
                 if folder {
-                    menu = menu.item(item("Open in new window", "window"));
+                    let starred = browser
+                        .current()
+                        .is_some_and(|r| browser.prefs.stars.contains(&r.path));
+                    menu = menu
+                        .item(item("Open in new tab", "open-tab"))
+                        .item(
+                            item(
+                                if starred {
+                                    "Unstar folder"
+                                } else {
+                                    "Star folder"
+                                },
+                                "star-selected",
+                            )
+                            .icon(I::Star),
+                        )
+                        .item(item("Open in new window", "window"));
                 }
             }
             menu = menu
@@ -181,6 +197,7 @@ impl Browser {
 
             menu = menu.submenu("Git", window, cx, move |menu, _, _| {
                 menu.item(git_item("Go to repository root", "root"))
+                    .item(git_item("Local branches…", "branches"))
                     .item(git_item("Show changes only", "git").checked(changed))
                     .item(git_item("Refresh status", "f5"))
             });
@@ -207,7 +224,7 @@ impl Browser {
                 detail.push_str("\nHidden")
             }
             if let Some(time) = r.modified {
-                detail.push_str(&format!("\nModified {}", age(time)))
+                detail.push_str(&format!("\nModified {}", self.prefs.modified(time)))
             }
             if let Some(status) = self.repo.changes.get(&r.name) {
                 detail.push_str(&format!("\nGit · {status}"))
@@ -232,7 +249,7 @@ impl Browser {
             format!(
                 "{}\n{folders} folders · {files} files\n{} in listed files",
                 self.folder.display(),
-                size_label(bytes)
+                self.prefs.size(bytes)
             )
         };
         let _answer = w.prompt(PromptLevel::Info, &title, Some(&detail), &["OK"], cx);

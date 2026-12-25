@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## [0.3.1] — 2026-12-25
+
+Bob 0.3.1 is a beta. Back up important files before moving, replacing or deleting them.
+
+### Browsing
+
+- Open folders in tabs with independent history, filters, sorting and views. Use Ctrl+T to open a tab, Ctrl+Tab to switch and Ctrl+W to close.
+- Star the current folder with Ctrl+D. Collapse Starred, Storage and Places independently. Bob remembers starred folders and collapsed sections between sessions.
+- See used space on Windows drives and hover for free and total space. Bars turn red at 90% usage.
+- Open Pictures, Videos and other Windows folders at their registered locations, including redirected folders. Press Ctrl+L to see the full path.
+
+### Git
+
+- Click the branch name in the footer to switch local branches, create a branch from the current commit or confirm a deletion. Bob uses Git’s normal safety checks.
+
+### Settings
+
+- Choose from ten color schemes, including light and high-contrast options. Bob now includes IBM Plex Mono Regular as its default font. Choose an installed font or load a local TTF or OTF file.
+- Customize font size, row spacing, alternating colors, image previews, date formats and file size units. Choose the startup view and whether to show hidden files and the sidebar.
+
+### Responsiveness
+
+- Use a bounded cache of Windows thumbnails for icon views. Load previews outside the interface thread and discard requests for folders you have left.
+- Allow sorting to finish before starting an automatic refresh. Skip Git status checks for folders you pass through quickly.
+
 ## [0.2.0-beta.1] — 2026-12-21
 
 Bob is now in beta. Expect bugs and back up important files before working with them.

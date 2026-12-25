@@ -4,7 +4,7 @@ use std::{fs, io, path::Path, process::Command};
 #[cfg(windows)]
 mod win32;
 #[cfg(windows)]
-pub use win32::Win32;
+pub use win32::{Drive, Win32, drives};
 
 pub trait Backend: Send + Sync {
     /// Stop when the receiver returns false.
@@ -107,6 +107,60 @@ fn git(folder: &Path, args: &[&str]) -> io::Result<std::process::Output> {
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
         .args(args)
         .output()
+}
+
+fn checked_git(root: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
+    let out = git(root, args)?;
+    if !out.status.success() {
+        return Err(io::Error::other(
+            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        ));
+    }
+    Ok(out.stdout)
+}
+
+pub fn branches(root: &Path) -> io::Result<Vec<(String, bool)>> {
+    let out = checked_git(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=refname",
+            "--sort=-HEAD",
+            "--format=%(HEAD)%(refname:lstrip=2)",
+            "refs/heads/",
+        ],
+    )?;
+    let names = String::from_utf8(out).map_err(io::Error::other)?;
+    Ok(names
+        .lines()
+        .filter(|line| line.len() > 1)
+        .map(|line| (line[1..].to_owned(), line.starts_with('*')))
+        .collect())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum BranchAction {
+    Switch,
+    Create,
+    Delete,
+}
+
+pub fn change_branch(root: &Path, action: BranchAction, name: &str) -> io::Result<()> {
+    if name.starts_with('-') || name.is_empty() || name == "HEAD" || name.contains("@{") {
+        return Err(io::Error::other("Choose a valid local branch name"));
+    }
+    checked_git(root, &["check-ref-format", "--branch", name])?;
+    match action {
+        BranchAction::Create => {
+            checked_git(root, &["switch", "--no-overwrite-ignore", "-c", name])?
+        }
+        BranchAction::Switch => checked_git(
+            root,
+            &["switch", "--no-overwrite-ignore", "--no-guess", "--", name],
+        )?,
+        BranchAction::Delete => checked_git(root, &["branch", "-d", "--", name])?,
+    };
+    Ok(())
 }
 
 pub fn status(folder: &Path) -> io::Result<Repo> {

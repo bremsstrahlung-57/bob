@@ -16,6 +16,58 @@ thread_local! {
 }
 
 pub struct Win32;
+
+pub struct Drive {
+    pub root: std::path::PathBuf,
+    pub name: String,
+    pub space: Option<(u64, u64)>,
+}
+
+pub fn drives() -> Vec<Drive> {
+    use windows::core::HSTRING;
+    let mask = unsafe { GetLogicalDrives() };
+    ('A'..='Z')
+        .enumerate()
+        .filter(|(i, _)| mask & (1 << i) != 0)
+        .map(|(_, letter)| {
+            let path = format!("{letter}:\\");
+            let root = HSTRING::from(&path);
+            let kind = unsafe { GetDriveTypeW(&root) };
+            let fallback = match kind {
+                2 => "Removable",
+                3 => "Local Disk",
+                4 => "Network",
+                5 => "Optical",
+                _ => "Drive",
+            };
+            let mut label = [0u16; 261];
+            let (mut free, mut total) = (0, 0);
+            // Avoid waking disconnected network shares and empty optical drives.
+            let space = if matches!(kind, 2 | 3 | 6) {
+                unsafe {
+                    let result =
+                        GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None);
+                    if result.is_ok() && total > 0 {
+                        _ = GetVolumeInformationW(&root, Some(&mut label), None, None, None, None);
+                        Some((free.min(total), total))
+                    } else {
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let len = label.iter().position(|&c| c == 0).unwrap_or(label.len());
+            let volume = String::from_utf16_lossy(&label[..len]);
+            let title = if volume.is_empty() { fallback } else { &volume };
+            Drive {
+                root: path.into(),
+                name: format!("{title} ({letter}:)"),
+                space,
+            }
+        })
+        .collect()
+}
 impl Backend for Win32 {
     fn visit(&self, folder: &Path, emit: &mut dyn FnMut(Entry) -> bool) -> io::Result<()> {
         if let Some(result) = small_directory(folder, emit) {

@@ -11,6 +11,14 @@ use windows::{
     core::{HSTRING, Interface, PCSTR, Result, w},
 };
 
+pub fn icon(path: &Path) -> Option<image::Frame> {
+    shell_image(path, 32, SIIGBF_ICONONLY)
+}
+
+pub fn thumbnail(path: &Path) -> Option<image::Frame> {
+    shell_image(path, 136, SIIGBF_THUMBNAILONLY)
+}
+
 pub fn apartment<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
     // The shell interfaces and their menu owner must stay on one STA thread.
     unsafe {
@@ -21,32 +29,41 @@ pub fn apartment<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
     result
 }
 
-pub fn icon(path: &Path) -> Option<image::Frame> {
+fn shell_image(path: &Path, side: i32, flags: SIIGBF) -> Option<image::Frame> {
     // The shell returns BGRA, which is also GPUI's pixel order.
     unsafe {
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None).ok()?;
-        let bitmap = factory
-            .GetImage(SIZE { cx: 32, cy: 32 }, SIIGBF_ICONONLY)
-            .ok()?;
+        let bitmap = factory.GetImage(SIZE { cx: side, cy: side }, flags).ok()?;
+        let mut bm = BITMAP::default();
+        GetObjectW(
+            bitmap.into(),
+            size_of::<BITMAP>() as i32,
+            Some((&raw mut bm).cast()),
+        );
+        let (width, height) = (bm.bmWidth, bm.bmHeight);
+        if !(1..=side).contains(&width) || !(1..=side).contains(&height) {
+            _ = DeleteObject(bitmap.into());
+            return None;
+        }
         let mut info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as _,
-                biWidth: 32,
-                biHeight: -32,
+                biWidth: width,
+                biHeight: -height,
                 biPlanes: 1,
                 biBitCount: 32,
                 ..Default::default()
             },
             ..Default::default()
         };
-        let mut pixels = vec![0u8; 32 * 32 * 4];
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
         let dc = CreateCompatibleDC(None);
         let lines = GetDIBits(
             dc,
             bitmap,
             0,
-            32,
+            height as u32,
             Some(pixels.as_mut_ptr().cast()),
             &mut info,
             DIB_RGB_COLORS,
@@ -56,7 +73,11 @@ pub fn icon(path: &Path) -> Option<image::Frame> {
         if lines == 0 {
             return None;
         }
-        let frame = image::Frame::new(image::RgbaImage::from_raw(32, 32, pixels)?);
+        let frame = image::Frame::new(image::RgbaImage::from_raw(
+            width as u32,
+            height as u32,
+            pixels,
+        )?);
         Some(frame)
     }
 }
@@ -208,4 +229,23 @@ fn show_at(owner: HWND, pt: POINT, folder: &Path, paths: &[PathBuf]) -> Result<b
         menu.InvokeCommand(&command)?;
         Ok(true)
     }
+}
+pub fn places() -> Vec<(String, PathBuf)> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    [
+        ("Desktop", FOLDERID_Desktop),
+        ("Downloads", FOLDERID_Downloads),
+        ("Documents", FOLDERID_Documents),
+        ("Music", FOLDERID_Music),
+        ("Pictures", FOLDERID_Pictures),
+        ("Videos", FOLDERID_Videos),
+    ]
+    .into_iter()
+    .filter_map(|(name, id)| unsafe {
+        let ptr = SHGetKnownFolderPath(&id, KF_FLAG_DONT_VERIFY, None).ok()?;
+        let path = OsString::from_wide(ptr.as_wide());
+        CoTaskMemFree(Some(ptr.0.cast()));
+        Some((name.to_owned(), PathBuf::from(path)))
+    })
+    .collect()
 }
