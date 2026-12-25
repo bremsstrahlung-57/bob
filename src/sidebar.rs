@@ -106,6 +106,9 @@ impl Browser {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let p = self.prefs.palette();
+        let active = path == self.folder;
+        #[cfg(windows)]
+        let active = active && self.bin.is_none();
         row()
             .id(id)
             .min_w_0()
@@ -117,13 +120,11 @@ impl Browser {
             .rounded_sm()
             .cursor_pointer()
             .hover(|b| b.bg(rgb(p.hover)))
-            .when(path == self.folder, |b| {
-                b.bg(rgb(p.hover)).text_color(rgb(p.gold))
-            })
+            .when(active, |b| b.bg(rgb(p.hover)).text_color(rgb(p.gold)))
             .child(
                 Icon::new(icon)
                     .small()
-                    .text_color(rgb(if path == self.folder { p.gold } else { p.dim })),
+                    .text_color(rgb(if active { p.gold } else { p.dim })),
             )
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.mode == Mode::Browse {
@@ -295,6 +296,9 @@ impl Browser {
                 sidebar = sidebar.child(
                     row()
                         .id("recycle-bin")
+                        .when(self.bin.is_some(), |d| {
+                            d.bg(rgb(p.hover)).text_color(rgb(p.gold))
+                        })
                         .pl_4()
                         .gap_2()
                         .h(px(30.))
@@ -306,11 +310,7 @@ impl Browser {
                         .child("Recycle Bin")
                         .on_click(cx.listener(|this, _, w, cx| {
                             if this.mode == Mode::Browse {
-                                this.focus.focus(w);
-                                this.shell_dialog(
-                                    || shell::recycle_bin().map_err(|e| e.to_string()),
-                                    cx,
-                                );
+                                this.open_bin(w, cx);
                             }
                         })),
                 );

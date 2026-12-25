@@ -76,7 +76,11 @@ Ctrl+T opens a tab in the current folder. Right-click a folder to open it in a n
 
 Use the star in the address bar or Ctrl+D to add or remove the current folder from **Starred**. Click the current folder name or press Ctrl+L to edit its full path inline. Type part of a file or folder name to see matches. Use ↑ and ↓ to select, Tab to complete, Enter to open, or Esc to cancel.
 
-On Windows, right-click an item and choose **Properties** to open the native Windows property sheet. Choose **Places → Recycle Bin** to restore or manage deleted items in Explorer.
+On Windows, right-click an item and choose **Properties** to open the native Windows property sheet.
+
+Choose **Places → Recycle Bin** to manage deleted files and folders inside Bob. Click a column heading to sort, press Ctrl+F to filter names and original locations, or press F5 to refresh. Use Ctrl-click or Shift-click to select multiple entries. **Restore** returns selected items to their original locations and stops if a name is already in use.
+
+**Delete permanently** affects the selection. **Empty Recycle Bin** includes items hidden by the filter. Both require confirmation and cannot be undone. Press Esc to cancel or use Back to return to the folder.
 
 Open **Settings** with Ctrl+, to choose a theme, installed font, font size, row spacing, alternating colors and image previews. Theme, font, date and startup view choices open in separate pop-ups. Press Esc to dismiss a pop-up without leaving Settings.
 

@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod address;
 mod apps;
+#[cfg(windows)]
+mod bin_view;
 mod branches;
 mod preferences;
 #[cfg(windows)]
@@ -41,6 +43,10 @@ enum Mode {
 }
 
 struct Browser {
+    #[cfg(windows)]
+    bin: Option<bin_view::Bin>,
+    #[cfg(windows)]
+    bin_busy: bool,
     branches: Option<branches::Branches>,
     branch_task: Option<Task<()>>,
     prefs: Preferences,
@@ -203,6 +209,10 @@ impl Browser {
         preferences::register_default_font(cx);
         prefs.apply(cx);
         let mut this = Self {
+            #[cfg(windows)]
+            bin: None,
+            #[cfg(windows)]
+            bin_busy: false,
             branches: None,
             branch_task: None,
             options: Default::default(),
@@ -317,6 +327,10 @@ impl Browser {
     }
 
     fn visit(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            self.bin = None;
+        }
         self.folder = path;
         self.message.clear();
         self.query.clear();
@@ -493,6 +507,16 @@ impl Browser {
             if key == "escape" {
                 return;
             }
+        }
+        #[cfg(windows)]
+        if self.bin.is_some()
+            && !matches!(
+                key,
+                "sidebar" | "settings" | "new-tab" | "prev-tab" | "next-tab" | "close-tab"
+            )
+        {
+            self.bin_command(key, w, cx);
+            return;
         }
         if self.mode != Mode::Browse {
             match key {
@@ -717,6 +741,13 @@ impl Browser {
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let _key = bob_core::trace::span("key");
         let k = &event.keystroke;
+        #[cfg(windows)]
+        if self.bin_input_focused(w, cx) {
+            if k.key == "escape" || k.key == "enter" {
+                self.bin_command(&k.key, w, cx);
+            }
+            return;
+        }
         if self.sidebar_input.focus_handle(cx).is_focused(w) {
             if k.key == "escape" {
                 self.sidebar_input

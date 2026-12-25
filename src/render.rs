@@ -49,6 +49,8 @@ impl Browser {
             "paste" => !self.can_paste(),
             _ => false,
         };
+        #[cfg(windows)]
+        let disabled = self.bin_disabled(key).unwrap_or(disabled);
         row()
             .id(key)
             .h(px(29.))
@@ -74,8 +76,8 @@ impl Browser {
                 })
             })
             .when(!label.is_empty(), |b| b.child(label.to_string()))
-            .on_click(cx.listener(move |this, _, w, cx| {
-                if !disabled {
+            .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
+                if !disabled && (key != "confirm-bin" || event.click_count() == 1) {
                     this.command(key, w, cx)
                 }
             }))
@@ -641,6 +643,81 @@ impl Render for Browser {
                     }),
             )
             .child(self.view_button(cx));
+        let files = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .h_full()
+            .pt_0p5()
+            .when(self.mode != Mode::Trash, |b| b.child(actions))
+            .when(self.mode == Mode::Trash, |b| b.child(prompt))
+            .when(self.layout == Layout::Details, |b| b.child(headings))
+            .when(matches!(self.mode, Mode::Folder | Mode::File), |b| {
+                b.child(
+                    row()
+                        .flex_shrink_0()
+                        .px_4()
+                        .gap_2()
+                        .h(px(35.))
+                        .bg(rgb(palette.selected))
+                        .child(
+                            Icon::new(if self.mode == Mode::Folder {
+                                I::Folder
+                            } else {
+                                I::File
+                            })
+                            .small()
+                            .text_color(rgb(palette.gold)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .max_w(px(380.))
+                                .child(Input::new(&self.input).small()),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .when(
+                        self.visible.is_empty() && !matches!(self.mode, Mode::Folder | Mode::File),
+                        |b| {
+                            b.child(
+                                div()
+                                    .p_6()
+                                    .text_color(rgb(palette.dim))
+                                    .child(empty.to_owned()),
+                            )
+                        },
+                    )
+                    .when(!self.visible.is_empty(), |b| {
+                        b.relative()
+                            .child(list)
+                            .child(gpui_component::scroll::Scrollbar::vertical(&self.scroll))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, w, cx| {
+                            if this.mode == Mode::Browse {
+                                this.selected.clear();
+                                this.anchor = None;
+                                this.focus.focus(w);
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .context_menu(move |menu, w, cx| Browser::context(menu, w, cx, view.clone())),
+            )
+            .child(footer);
+        #[cfg(windows)]
+        let (nav, files) = if let Some(b) = self.bin.as_ref() {
+            (self.bin_nav(cx), self.bin_panel(b, cx))
+        } else {
+            (nav, files)
+        };
         div()
             .relative()
             .child(self.wheel_listener(cx))
@@ -698,82 +775,7 @@ impl Render for Browser {
                     .min_h_0()
                     .w_full()
                     .when(self.sidebar, |b| b.child(self.sidebar_view(cx)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .h_full()
-                            .pt_0p5()
-                            .when(self.mode != Mode::Trash, |b| b.child(actions))
-                            .when(self.mode == Mode::Trash, |b| b.child(prompt))
-                            .when(self.layout == Layout::Details, |b| b.child(headings))
-                            .when(matches!(self.mode, Mode::Folder | Mode::File), |b| {
-                                b.child(
-                                    row()
-                                        .flex_shrink_0()
-                                        .px_4()
-                                        .gap_2()
-                                        .h(px(35.))
-                                        .bg(rgb(palette.selected))
-                                        .child(
-                                            Icon::new(if self.mode == Mode::Folder {
-                                                I::Folder
-                                            } else {
-                                                I::File
-                                            })
-                                            .small()
-                                            .text_color(rgb(palette.gold)),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .max_w(px(380.))
-                                                .child(Input::new(&self.input).small()),
-                                        ),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .when(
-                                        self.visible.is_empty()
-                                            && !matches!(self.mode, Mode::Folder | Mode::File),
-                                        |b| {
-                                            b.child(
-                                                div()
-                                                    .p_6()
-                                                    .text_color(rgb(palette.dim))
-                                                    .child(empty.to_owned()),
-                                            )
-                                        },
-                                    )
-                                    .when(!self.visible.is_empty(), |b| {
-                                        b.relative().child(list).child(
-                                            gpui_component::scroll::Scrollbar::vertical(
-                                                &self.scroll,
-                                            ),
-                                        )
-                                    })
-                                    .on_mouse_down(
-                                        MouseButton::Right,
-                                        cx.listener(|this, _, w, cx| {
-                                            if this.mode == Mode::Browse {
-                                                this.selected.clear();
-                                                this.anchor = None;
-                                                this.focus.focus(w);
-                                                cx.notify();
-                                            }
-                                        }),
-                                    )
-                                    .context_menu(move |menu, w, cx| {
-                                        Browser::context(menu, w, cx, view.clone())
-                                    }),
-                            )
-                            .child(footer),
-                    ),
+                    .child(files),
             )
             .when(self.mode == Mode::Go, |b| {
                 b.child(

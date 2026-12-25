@@ -149,17 +149,6 @@ pub fn properties(paths: &[PathBuf]) -> Result<()> {
     })
 }
 
-fn recycle_bin_id() -> Result<IdList> {
-    unsafe { SHGetKnownFolderIDList(&FOLDERID_RecycleBinFolder, 0, None).map(IdList) }
-}
-
-pub fn recycle_bin() -> Result<()> {
-    apartment(|| unsafe {
-        let bin = recycle_bin_id()?;
-        SHOpenFolderAndSelectItems(bin.0, None, 0)
-    })
-}
-
 unsafe extern "system" fn forward(
     hwnd: HWND,
     msg: u32,
@@ -308,15 +297,4 @@ fn native_property_sheet() {
     }
     std::fs::remove_file(path).unwrap();
     assert!(shown);
-}
-
-#[test]
-fn recycle_bin_is_a_shell_folder() {
-    apartment(|| unsafe {
-        let id = recycle_bin_id()?;
-        let item: IShellItem = SHCreateItemFromIDList(id.0)?;
-        let _: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
-        Ok(())
-    })
-    .unwrap();
 }

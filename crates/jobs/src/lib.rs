@@ -4,6 +4,8 @@ pub mod device;
 mod history;
 mod recovery;
 pub use recovery::recover;
+#[cfg(windows)]
+pub mod bin;
 mod recycle;
 pub use history::{Conflict, Operation, transfer};
 pub use recycle::{Recycled, recycle};

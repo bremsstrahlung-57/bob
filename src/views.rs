@@ -121,6 +121,10 @@ impl Browser {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(windows)]
+        if self.bin.is_some() {
+            return;
+        }
         if self.settings
             || self.branches.is_some()
             || !(e.modifiers.control || e.modifiers.platform)

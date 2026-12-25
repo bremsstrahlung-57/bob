@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Manage the Windows Recycle Bin inside Bob. Filter by name or original location, sort by deletion date or size, restore selected files and folders, or confirm permanent deletion. Empty Recycle Bin includes items hidden by the filter.
+
 ## [0.4.1] — 2026-12-25
 
 Bob 0.4.1 is a beta. Back up important files before moving, replacing or deleting them.

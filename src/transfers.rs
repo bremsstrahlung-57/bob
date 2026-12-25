@@ -351,10 +351,19 @@ impl Browser {
                     }
                 }
                 History::Trash(x) => {
-                    if undo {
-                        x.undo()
-                    } else {
-                        x.redo()
+                    let mut change = || if undo { x.undo() } else { x.redo() };
+                    // fixed: GPUI's Windows workers use a different COM apartment than trash.
+                    #[cfg(windows)]
+                    {
+                        std::thread::scope(|s| {
+                            s.spawn(&mut change).join().unwrap_or_else(|_| {
+                                Err(io::Error::other("Recycle Bin worker stopped unexpectedly"))
+                            })
+                        })
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        change()
                     }
                 }
             };

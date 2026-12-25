@@ -2,6 +2,8 @@ use super::*;
 use std::path::Path;
 
 pub(super) struct Tab {
+    #[cfg(windows)]
+    bin: Option<bin_view::Bin>,
     folder: PathBuf,
     back: Vec<PathBuf>,
     forward: Vec<PathBuf>,
@@ -30,6 +32,8 @@ impl Browser {
     }
     fn take_tab(&mut self) -> Tab {
         Tab {
+            #[cfg(windows)]
+            bin: self.bin.take(),
             folder: std::mem::take(&mut self.folder),
             back: std::mem::take(&mut self.back),
             forward: std::mem::take(&mut self.forward),
@@ -42,6 +46,11 @@ impl Browser {
     }
     fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
         let tab = self.tabs.remove(index);
+        #[cfg(windows)]
+        {
+            self.bin = tab.bin;
+            self.load_bin(cx);
+        }
         self.folder = tab.folder;
         self.back = tab.back;
         self.forward = tab.forward;
@@ -102,6 +111,16 @@ impl Browser {
             })
             .children((first..count).take(capacity).map(|i| {
                 let active = i == self.active;
+                #[cfg(windows)]
+                let recycle = if active {
+                    self.bin.is_some()
+                } else {
+                    self.tabs[if i < self.active { i } else { i - 1 }]
+                        .bin
+                        .is_some()
+                };
+                #[cfg(not(windows))]
+                let recycle = false;
                 let folder = if active {
                     &self.folder
                 } else {
@@ -125,9 +144,20 @@ impl Browser {
                             .cursor_pointer()
                             .hover(|b| b.text_color(rgb(p.gold)))
                             .child(
-                                Icon::new(if active { I::FolderOpen } else { I::Folder }).small(),
+                                Icon::new(if recycle {
+                                    I::Delete
+                                } else if active {
+                                    I::FolderOpen
+                                } else {
+                                    I::Folder
+                                })
+                                .small(),
                             )
-                            .child(div().truncate().child(self.label(folder)))
+                            .child(div().truncate().child(if recycle {
+                                "Recycle Bin".to_owned()
+                            } else {
+                                self.label(folder)
+                            }))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 if this.mode == Mode::Browse {
                                     this.focus.focus(w);
