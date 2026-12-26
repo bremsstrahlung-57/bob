@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## [0.4.3] — 2026-12-26
+
+Bob 0.4.3 is a beta. Back up important files before moving, replacing or deleting them.
+
+### Windows Recycle Bin
+
+- Rows now span the full width of the list and stay aligned with the Name, Original location, Date deleted and Size column headers, including with long filenames and narrow windows.
+
 ## [0.4.2] — 2026-12-26
 
 Bob 0.4.2 is a beta. Back up important files before moving, replacing or deleting them.
