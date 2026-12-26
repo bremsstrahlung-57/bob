@@ -367,8 +367,10 @@ impl Browser {
                         .when(matches!(col, Column::Location | Column::Name), |d| {
                             d.flex_1()
                         })
-                        .when(col == Column::Deleted, |d| d.w(px(175.)))
-                        .when(col == Column::Size, |d| d.w(px(96.)).justify_end())
+                        .when(col == Column::Deleted, |d| d.w(px(175.)).flex_shrink_0())
+                        .when(col == Column::Size, |d| {
+                            d.w(px(96.)).flex_shrink_0().justify_end()
+                        })
                         .text_color(rgb(if b.column == col { p.gold } else { p.dim }))
                         .hover(|d| d.text_color(rgb(p.text)))
                         .child(div().truncate().child(name))
@@ -422,6 +424,7 @@ impl Browser {
                         let date = time.map(|t| this.prefs.modified(t)).unwrap_or_default();
                         row()
                             .id(("bin-row", i))
+                            .w_full()
                             .h(px(32. - this.row_reduction()))
                             .px_3()
                             .gap_2()
@@ -441,7 +444,7 @@ impl Browser {
                                             .small()
                                             .text_color(rgb(if folder { p.gold } else { p.dim })),
                                     )
-                                    .child(div().truncate().child(r.name.clone())),
+                                    .child(div().min_w_0().truncate().child(r.name.clone())),
                             )
                             .child(
                                 div()
@@ -451,13 +454,18 @@ impl Browser {
                                     .text_color(rgb(p.dim))
                                     .child(r.location.clone()),
                             )
-                            .child(div().w(px(175.)).truncate().child(date))
+                            .child(div().w(px(175.)).flex_shrink_0().truncate().child(date))
                             .child(
-                                div().w(px(96.)).truncate().text_right().child(
-                                    r.bytes()
-                                        .map(|v| this.prefs.size(v))
-                                        .unwrap_or_else(|| "—".into()),
-                                ),
+                                div()
+                                    .w(px(96.))
+                                    .flex_shrink_0()
+                                    .truncate()
+                                    .text_right()
+                                    .child(
+                                        r.bytes()
+                                            .map(|v| this.prefs.size(v))
+                                            .unwrap_or_else(|| "—".into()),
+                                    ),
                             )
                             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
